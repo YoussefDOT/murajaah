@@ -29,6 +29,11 @@
   try { web = sessionStorage.getItem('mj.web') === '1' } catch (e) {}
   if (!alone && !web) document.querySelector('meta[name=theme-color]').content = '#0b0d10'
   d.dataset.mode = alone ? 'app' : web ? 'web' : 'landing'
+  // If a weak network drops the script itself, nothing else can run to fix it. Load again, five times at most.
+  w.addEventListener('error', function (e) {
+    if (!e.target || e.target.tagName !== 'SCRIPT') return
+    try { var k = +(sessionStorage.getItem('mj.again') || 0); if (k >= 5) return; sessionStorage.setItem('mj.again', k + 1); setTimeout(function () { location.reload() }, 400 * (k + 1)) } catch (x) {}
+  }, true)
   // Catch the prompt even if it comes before the rest of the page.
   w.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); w.__prompt = e; w.dispatchEvent(new Event('promptready')) })
 })(document.documentElement, window, navigator)

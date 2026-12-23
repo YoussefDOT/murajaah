@@ -11,7 +11,18 @@ let opened = false
 async function openApp() {
   if (opened) return
   opened = true
-  const { mount } = await app()
+  let mount: () => void
+  try { ({ mount } = await app()) }
+  catch (e) {
+    // The connection dropped while the app was loading. Start over, a few times at most.
+    const n = +(sessionStorage.getItem('mj.again') ?? 0)
+    if (n >= 5) { opened = false; hint('تعذّر فتح التطبيق. تأكد من الاتصال ثم حاول مرة أخرى'); throw e }
+    sessionStorage.setItem('mj.again', String(n + 1))
+    await wait(400 * (n + 1))
+    location.reload()
+    return
+  }
+  try { sessionStorage.removeItem('mj.again') } catch { /* blocked */ }
   root.dataset.mode = root.dataset.mode === 'app' ? 'app' : 'web'
   mount()
 }
@@ -127,11 +138,18 @@ if (root.dataset.mode === 'landing') landing()
 else void openApp()
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  const start = () => navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
-    const warm = () => navigator.serviceWorker.ready.then((r) => r.active?.postMessage('warm'))
-    setTimeout(warm, 1200)
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { void reg.update().catch(() => {}); void warm() } })
+  const warm = () => void navigator.serviceWorker.ready.then((r) => r.active?.postMessage('warm'))
+  const start = async () => {
+    let reg: ServiceWorkerRegistration | undefined
+    for (let tries = 0; !reg && tries < 6; tries++) {
+      reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => undefined)
+      if (!reg) await wait(500 * 2 ** tries)
+    }
+    if (!reg) return
+    // The later calls only pick up files that a weak network dropped the first time.
+    for (const ms of [1200, 15_000, 60_000]) setTimeout(warm, ms)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { void reg.update().catch(() => {}); warm() } })
     addEventListener('online', warm)
-  }).catch(() => {})
-  if (document.readyState === 'complete') start(); else addEventListener('load', start)
+  }
+  if (document.readyState === 'complete') void start(); else addEventListener('load', () => void start())
 }

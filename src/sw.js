@@ -9,9 +9,17 @@ const keyOf = (path) => `${scope}${path}?rev=${REV.get(path)}`
 async function add(cache, path) {
   const key = keyOf(path)
   if (await cache.match(key)) return
-  const res = await fetch(scope + path, { cache: 'no-cache', credentials: 'same-origin' })
-  if (!res.ok) throw new Error(path)
-  await cache.put(key, res)
+  // Weak networks drop connections, so one failure is not the end of it.
+  for (let tries = 0; ; tries++) {
+    try {
+      const res = await fetch(scope + path, { cache: 'no-cache', credentials: 'same-origin' })
+      if (!res.ok) throw new Error(path)
+      return await cache.put(key, res)
+    } catch (e) {
+      if (tries === 4) throw e
+      await new Promise((r) => setTimeout(r, 300 * 2 ** tries))
+    }
+  }
 }
 async function addAll(list, width) {
   const cache = await caches.open(NAME)

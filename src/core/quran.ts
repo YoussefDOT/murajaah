@@ -54,6 +54,14 @@ export const fileOf = (ayah: number) => {
   return String(s.n).padStart(3, '0') + String(ayah - s.start + 1).padStart(3, '0') + '.mp3'
 }
 
+/** Asks again when a weak network drops the connection. */
+async function get(path: string) {
+  for (let tries = 0; ; tries++) {
+    try { const r = await fetch(import.meta.env.BASE_URL + path); if (!r.ok) throw new Error(path); return r }
+    catch (e) { if (tries === 3 || !navigator.onLine) throw e; await new Promise((r) => setTimeout(r, 250 * 2 ** tries)) }
+  }
+}
+
 // A line is ['s', surah] | ['b'] | [scale, spacing, ayah, text, ayah, text, ...]
 export type Line = (string | number)[]
 const chunks = new Map<number, Promise<Line[][]>>()
@@ -61,7 +69,7 @@ const ready = new Map<number, Line[][]>()
 export function loadChunk(c: number) {
   let p = chunks.get(c)
   if (!p) {
-    p = fetch(`${import.meta.env.BASE_URL}q/${c}.json`).then((r) => { if (!r.ok) throw new Error('page data'); return r.json() })
+    p = get(`q/${c}.json`).then((r) => r.json())
     p.then((d) => ready.set(c, d), () => chunks.delete(c))
     chunks.set(c, p)
   }
@@ -83,7 +91,7 @@ const times = new Map<string, Promise<Uint16Array>>()
 export function loadTimes(id: string) {
   let p = times.get(id)
   if (!p) {
-    p = fetch(`${import.meta.env.BASE_URL}d/${id}.bin`).then((r) => { if (!r.ok) throw new Error('times'); return r.arrayBuffer() }).then((b) => new Uint16Array(b))
+    p = get(`d/${id}.bin`).then((r) => r.arrayBuffer()).then((b) => new Uint16Array(b))
     p.catch(() => times.delete(id))
     times.set(id, p)
   }
