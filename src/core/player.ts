@@ -26,6 +26,8 @@ let lastTick = 0
 let silentUrl = ''
 /** What the audio element holds right now. The unlocking clip must never move the review on. */
 let holds: 'unlock' | 'ayah' | 'silence' = 'unlock'
+/** Paused, and what the element holds is no longer what should come next. */
+let stale = false
 
 function silentClip(ms: number) {
   const rate = 8000
@@ -49,6 +51,7 @@ function unlock() {
 
 async function recite(c: Cursor) {
   const mine = ++ticket
+  stale = false
   pendingNext = null
   batch(() => { setSilence(null); setCursor(c) })
   const r = reciter()
@@ -143,6 +146,7 @@ export function toggle() {
   if (s === 'idle') return startOrResume(plan())
   if (s === 'playing') { audio.pause(); setStatus('paused') }
   else if (s === 'offline') { unlock(); const c = cursor(); if (c) void recite(c) }
+  else if (s === 'paused' && stale) { const c = cursor(); if (c) jump(c) }
   else if (s === 'paused') audio.play().then(() => { setStatus('playing'); keepAwake() }, () => { const c = cursor(); if (c) void recite(c) })
 }
 export function stop() {
@@ -167,12 +171,13 @@ export function setPlan(p: Plan) {
   setPlanRaw(p)
   if (!c || !active()) return
   const n = carry(p, pendingNext ?? c)
+  if (status() === 'paused' && n.at !== c.at) { ticket++; pendingNext = null; stale = true; batch(() => { setSilence(null); setCursor(n) }); return }
   if (pendingNext) pendingNext = n
   else if (n.at === c.at) { setCursor(n); prepare(n, ticket) }
   else jump(n)
 }
 export function applySpeed() { if (!silence()) audio.playbackRate = speed() }
-export function applyReciter() { syncTimes(); const c = cursor(); if (c && active()) jump(c) }
+export function applyReciter() { syncTimes(); const c = cursor(); if (!c || !active()) return; if (status() === 'paused') stale = true; else jump(c) }
 
 let lock: WakeLockSentinel | null = null
 async function keepAwake() {

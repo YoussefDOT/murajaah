@@ -155,7 +155,7 @@ img { display: block; }
   .shade { background: rgb(4 10 9 / .24); }
 }
 @media (hover: hover) {
-  .fab:hover:not(.on), .chip:hover:not([aria-pressed='true']), .btn.quiet:hover { background: var(--raised); }
+  .fab:hover:not(.on, .play), .apart button:hover, .chip:hover:not([aria-pressed='true']), .btn.quiet:hover { background: var(--raised); }
   .stepper button:hover:not([disabled]) { color: var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }

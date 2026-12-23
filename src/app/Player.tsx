@@ -1,9 +1,10 @@
 import { createMemo, createSignal, onCleanup, Show } from 'solid-js'
 import { Icon, Rosette, Sheet } from './ui'
 import { closeSheet, goHome, openReader, openSheet } from './nav'
-import { cursor, finished, reciter, setFinished, silence, skipBack, skipNext, start, startOrResume, status, stop, timesTable, toggle } from '../core/player'
+import { cursor, finished, reciter, setFinished, silence, skipBack, skipNext, status, stop, timesTable, toggle } from '../core/player'
 import { measure, unitAt, type Plan } from '../core/plan'
 import { ayahInSurah, AYAH_TOTAL, pageOf, rangeOf, type Scope } from '../core/quran'
+import { comeBack, play, resume } from './passage'
 import { plan, speed } from '../core/store'
 import { count, duration, num, seconds } from '../core/format'
 import { place, planPhrase, rangeTitle, THE } from '../core/words'
@@ -42,7 +43,7 @@ export function PlayerSheet() {
         <div class="group spaced">
           <button type="button" class="row" onClick={() => openSheet('repeat')}><Icon name="repeat" /><span class="grow"><span class="t">التكرار</span><span class="s">{planPhrase(plan())}</span></span><Icon name="left" size={18} /></button>
           <button type="button" class="row" onClick={() => openSheet('reciters')}><Icon name="voice" /><span class="grow"><span class="t">{reciter().name}</span><span class="s">{reciter().style}</span></span><Icon name="left" size={18} /></button>
-          <button type="button" class="row" onClick={() => { const c = cursor(); if (c) openReader(pageOf(c.at), c.at) }}><Icon name="book" /><span class="grow t">افتح المصحف عند الآية</span><Icon name="left" size={18} /></button>
+          <button type="button" class="row" onClick={() => { const c = cursor(); if (c) { openReader(pageOf(c.at), c.at); comeBack() } }}><Icon name="book" /><span class="grow t">افتح المصحف عند الآية</span><Icon name="left" size={18} /></button>
           <button type="button" class="row" onClick={() => { stop(); closeSheet() }}><Icon name="stop" /><span class="grow"><span class="t">إنهاء المراجعة</span><span class="s">يُحفظ موضعك لتكمل منه</span></span></button>
         </div>
       </Show>
@@ -70,8 +71,8 @@ export function Done() {
         <Rosette n={12} done={lit()} size={136}><Icon name="check" size={44} /></Rosette>
         <h2>أتممت {rangeTitle(f().plan.scope, f().plan.range)}</h2>
         <p>{count(plays(), ['تلاوة واحدة', 'تلاوتان', 'تلاوات', 'تلاوة'])}{f().ms > 60_000 ? ` في ${duration(f().ms)}` : ''}</p>
-        <Show when={after()}>{(p) => <button type="button" class="btn press" onClick={() => { const q = p(); openReader(pageOf(q.range.from)); startOrResume(q) }}>راجع {rangeTitle(p().scope, p().range)}</button>}</Show>
-        <button type="button" class="btn quiet press" onClick={() => start(f().plan)}>أعد {THE[f().plan.scope]}</button>
+        <Show when={after()}>{(p) => <button type="button" class="btn press" onClick={() => { const q = p(); openReader(pageOf(q.range.from)); resume(q) }}>راجع {rangeTitle(p().scope, p().range)}</button>}</Show>
+        <button type="button" class="btn quiet press" onClick={() => play(f().plan)}>أعد {THE[f().plan.scope]}</button>
         <button type="button" class="link press" onClick={() => { setFinished(null); goHome() }}>إلى الرئيسية</button>
       </div>
     </section>

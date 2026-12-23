@@ -4,7 +4,7 @@ import { num } from '../core/format'
 const LINE_EM = 16.9 // page width in em, the same number the data was fitted to
 
 export interface Marks { active: number | null; group: Range | null; range: Range | null }
-interface Hooks { onPage(page: number): void; onTap(ayah: number, at: DOMRect): void; onMove(): void }
+interface Hooks { onPage(page: number): void; onSee(first: number, last: number, byItself: boolean): void; onTap(ayah: number, at: DOMRect): void; onMove(): void }
 
 /**
  * The mushaf itself. It is plain DOM with native scrolling, outside the UI framework:
@@ -22,6 +22,8 @@ export class Mushaf {
   private bottom = 0
   private queued = false
   private touched = -1e9 // never
+  private auto = false // moving along with the recitation
+  private span = ''
   private marks: Marks = { active: null, group: null, range: null }
   private observer: ResizeObserver
   page = 1
@@ -73,7 +75,7 @@ export class Mushaf {
     s.height = this.axis === 'y' ? `${this.lead + count * this.size + this.bottom}px` : '100%'
     this.scroller.dataset.axis = this.axis
     this.stage.dataset.per = String(this.per)
-    this.stage.replaceChildren(); this.slots.clear(); this.segs.clear()
+    this.stage.replaceChildren(); this.slots.clear(); this.segs.clear(); this.span = ''
     this.jump(this.page)
   }
 
@@ -82,15 +84,27 @@ export class Mushaf {
   private scrollTo(at: number, smooth = false) {
     this.scroller.scrollTo({ [this.axis === 'y' ? 'top' : 'left']: this.axis === 'y' ? at : -at, behavior: smooth ? 'smooth' : 'instant' })
   }
-  jump(page: number, smooth = false) {
+  jump(page: number, smooth = false, auto = false) {
+    this.auto = auto
     this.page = page
     this.index = this.slotOf(page)
     this.fill()
     this.scrollTo(this.index * this.size, smooth)
+    if (!smooth) this.look()
+  }
+  /** Reports the pages in view when they change. */
+  private look() {
+    const y = this.axis === 'y', view = y ? this.scroller.clientHeight : this.scroller.clientWidth
+    const at = this.pos - this.lead, last = PAGE_TOTAL / this.per - 1
+    const slot = (v: number) => Math.min(last, Math.max(0, Math.floor(v / this.size)))
+    const a = slot(at + (y ? 110 : view * 0.12)), b = slot(at + (y ? view - 140 : view * 0.88))
+    if (this.span === `${a}-${b}`) return
+    this.span = `${a}-${b}`
+    this.hooks.onSee(a * this.per + 1, (b + 1) * this.per, this.auto)
   }
   turn(by: number) { const i = Math.min(PAGE_TOTAL / this.per - 1, Math.max(0, this.index + by)); this.jump(i * this.per + 1, true); this.hooks.onPage(this.page) }
 
-  private onTouch = () => { this.touched = performance.now() }
+  private onTouch = () => { this.touched = performance.now(); this.auto = false }
   private onScroll = () => {
     if (this.queued) return
     this.queued = true
@@ -99,6 +113,7 @@ export class Mushaf {
       const view = this.axis === 'y' ? this.scroller.clientHeight : this.scroller.clientWidth
       const i = Math.min(PAGE_TOTAL / this.per - 1, Math.max(0, Math.floor((this.pos - this.lead + view * (this.axis === 'y' ? 0.45 : 0.5)) / this.size)))
       if (i !== this.index) { this.index = i; this.page = i * this.per + 1; this.fill(); this.hooks.onPage(this.page) }
+      this.look()
       if (performance.now() - this.touched < 1500) this.hooks.onMove()
     })
   }
@@ -160,7 +175,7 @@ export class Mushaf {
     out.append(div('folio', num(page)))
     if (page <= 2) el.dataset.short = ''
     el.replaceChildren(out)
-    if (this.wanted !== null && pageOf(this.wanted) === page) { const a = this.wanted; this.wanted = null; requestAnimationFrame(() => this.reveal(a, true)) }
+    if (this.wanted && pageOf(this.wanted[0]) === page) { const [a, why] = this.wanted; this.wanted = null; requestAnimationFrame(() => this.reveal(a, why)) }
   }
 
   private paint(seg: HTMLElement, ayah: number) {
@@ -179,18 +194,22 @@ export class Mushaf {
     touch(old.group, old.active); touch(m.group, m.active)
   }
 
-  private wanted: number | null = null
-  /** Brings an ayah into view, unless the reader has just moved the page themselves. */
-  reveal(ayah: number, force = false) {
-    if (!force && performance.now() - this.touched < 3500) return
-    const page = pageOf(ayah)
-    if (this.slotOf(page) !== this.index) { const far = Math.abs(this.slotOf(page) - this.index) > 2; this.jump(page, !far); this.hooks.onPage(page) }
+  private wanted: [ayah: number, why: 'follow' | 'back' | 'open'] | null = null
+  /**
+   * Brings an ayah into view. 'follow' goes along with the recitation and waits while the reader is
+   * scrolling, 'back' comes to it at once, and 'open' is the reader opening a place, set higher on screen.
+   */
+  reveal(ayah: number, why: 'follow' | 'back' | 'open') {
+    if (why === 'follow' && performance.now() - this.touched < 3500) return
+    const page = pageOf(ayah), auto = why !== 'open'
+    if (this.slotOf(page) !== this.index) { const far = Math.abs(this.slotOf(page) - this.index) > 2; this.jump(page, !far, auto); this.hooks.onPage(page) }
+    this.auto = auto
     if (this.axis !== 'y') return
     const seg = this.segs.get(ayah)?.[0]
-    if (!seg) { this.wanted = ayah; return }
+    if (!seg) { this.wanted = [ayah, why]; return }
     const box = this.scroller.getBoundingClientRect(), r = seg.getBoundingClientRect()
     const y = r.top - box.top, h = box.height
-    if (force || y < 84 || y > h * 0.62) this.scrollTo(Math.max(0, this.scroller.scrollTop + y - h * 0.3), true)
+    if (why === 'open' || y < 84 || y > h * 0.62) this.scrollTo(Math.max(0, this.scroller.scrollTop + y - h * 0.3), true)
   }
 
   private onClick = (e: MouseEvent) => {

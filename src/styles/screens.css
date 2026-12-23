@@ -53,6 +53,11 @@
 .hush.held { animation-play-state: paused; }
 @keyframes hush { from { transform: none; } to { transform: scaleX(0); } }
 
+.apart { position: fixed; z-index: 19; bottom: calc(var(--bottom) + 88px); inset-inline: 12px; display: flex; justify-content: center; gap: 8px; animation: apart .5s var(--bounce); }
+@keyframes apart { from { transform: translateY(40px) scale(.9); opacity: 0; } }
+.apart button { display: flex; align-items: center; gap: 8px; min-width: 0; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-top), var(--float); font-size: 15px; font-weight: 500; }
+.apart span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .apart .icon { color: var(--accent); }
+
 /* ---------- Home ---------- */
 .under { position: fixed; inset: 0; }
 .under.away { content-visibility: hidden; visibility: hidden; }
@@ -213,7 +218,7 @@
   .turn { position: absolute; z-index: 10; top: 50%; margin-top: -28px; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--float); }
   .turn.next { left: 24px; } .turn.prev { right: 24px; }
   .where { top: 20px; }
-  .dock { bottom: 24px; }
+  .dock { bottom: 24px; } .apart { bottom: 96px; }
   .stage[data-per='2'] .slot::before { content: ''; position: absolute; top: calc(var(--pt) + 8px); height: calc(var(--lh) * 15 - 16px); left: 50%; width: 1px; background: var(--line); }
   .shots { inset: 0 50% 0 0; height: auto; } .shots { left: 0; right: auto; width: 52%; }
   .pane { inset: 0 0 0 auto; right: 0; left: 52%; width: auto; border-radius: 0; }

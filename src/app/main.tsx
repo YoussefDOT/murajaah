@@ -2,7 +2,7 @@ import { Match, onMount, Show, Switch as Choose } from 'solid-js'
 import { render } from 'solid-js/web'
 import '../styles/app.css'
 import '../styles/screens.css'
-import { route, sheet, closeSheet, openReader } from './nav'
+import { route, sheet, closeSheet } from './nav'
 import { Sheet, Toasts } from './ui'
 import Home from './Home'
 import Reader from './Reader'
@@ -13,14 +13,9 @@ import Onboarding from './Onboarding'
 import RecitersSheet from './Reciters'
 import { Done, PlayerSheet } from './Player'
 import { AboutSheet, DownloadsSheet, SettingsSheet } from './Settings'
-import { active, finished, setPlan } from '../core/player'
-import { applyTheme, onboarded, plan } from '../core/store'
-import { pageOf, rangeOf, type Scope } from '../core/quran'
-
-const pick = (ayah: number, scope: Scope) => {
-  if (!active()) setPlan({ ...plan(), scope, range: rangeOf(scope as Exclude<Scope, 'custom'>, ayah) })
-  openReader(pageOf(ayah), ayah)
-}
+import { pick } from './passage'
+import { active, finished } from '../core/player'
+import { applyTheme, onboarded } from '../core/store'
 
 function App() {
   onMount(() => document.getElementById('landing')?.remove())

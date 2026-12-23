@@ -1,9 +1,10 @@
 import { createMemo, createSignal, For, Show } from 'solid-js'
 import { Icon, Rosette, Segmented, Sheet, Stepper } from './ui'
 import { closeSheet, openReader, openSheet, route } from './nav'
-import { active, cursor, applySpeed, reciter, setPlan, startOrResume, syncTimes, timesTable } from '../core/player'
+import { active, cursor, applySpeed, reciter, setPlan, syncTimes, timesTable } from '../core/player'
 import { hasLink, measure, presetOf, PRESETS, unitsOf, type Pause, type PauseSlot, type Plan, type PresetId } from '../core/plan'
 import { ayahInSurah, pageOf, rangeOf, surahOf, SURAHS, type Scope } from '../core/quran'
+import { resume } from './passage'
 import { plan, setSpeed, speed } from '../core/store'
 import { count, duration, num, seconds, times } from '../core/format'
 import { PAUSE_TEXT, pausePhrase, PRESET_TEXT, rangeSpan, rangeTitle, SCOPES, THE, WHOLE } from '../core/words'
@@ -104,7 +105,7 @@ export default function RepeatSheet() {
     if (active()) return closeSheet()
     const p = plan()
     openReader(pageOf(p.range.from), undefined)
-    startOrResume(p)
+    resume(p)
   }
   return (
     <Sheet title="التكرار" onClose={closeSheet} foot={<>

@@ -3,7 +3,8 @@ import { Fab, Icon, Rosette, toast } from './ui'
 import { openReader, openSheet, setIndexMode, type IndexMode } from './nav'
 import Index from './Index'
 import { Strip } from './Repeat'
-import { active, cursor, setPlan, start, startOrResume, timesTable, toggle, status, syncTimes } from '../core/player'
+import { active, cursor, setPlan, timesTable, toggle, status, syncTimes } from '../core/player'
+import { pick, play as begin, resume } from './passage'
 import { hasLink, measure, PRESETS, type PresetId } from '../core/plan'
 import { pageOf, rangeOf, type Scope } from '../core/quran'
 import { forget, plan, sessions, type Session } from '../core/store'
@@ -23,12 +24,7 @@ export default function Home() {
   const part = (s?: Session) => { if (!s) return 0; const m = measure(s.plan, timesTable(), 1, s.cursor); return isFinite(m.all) && m.all ? m.done / m.all : 0 }
   const left = (s: Session) => { const m = measure(s.plan, timesTable(), 1, s.cursor); return isFinite(m.all) ? `باقٍ ${duration(m.all - m.done)}` : 'حتى توقفها' }
   const isLive = () => active() && lead().range.from === plan().range.from && lead().range.to === plan().range.to
-  const play = () => { if (isLive()) toggle(); else { openReader(pageOf(last()?.cursor.at ?? lead().range.from)); startOrResume(lead()) } }
-  const pick = (ayah: number, scope: Scope) => {
-    const s = scope as Exclude<Scope, 'custom'>
-    if (!active()) setPlan({ ...plan(), scope: s, range: rangeOf(s, ayah) })
-    openReader(pageOf(ayah), ayah)
-  }
+  const play = () => { if (isLive()) toggle(); else { openReader(pageOf(last()?.cursor.at ?? lead().range.from)); resume(lead()) } }
   const browse = (m: IndexMode) => { setIndexMode(m); list.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
   return (
     <main class="screen">
@@ -61,7 +57,7 @@ export default function Home() {
             <section class="recent">
               <h2>مراجعات أخرى</h2>
               <ul><For each={sessions().slice(1, 6)}>{(s) => (
-                <li><button type="button" class="entry press" onClick={() => { start(s.plan, s.cursor); openReader(pageOf(s.cursor.at)) }}>
+                <li><button type="button" class="entry press" onClick={() => { openReader(pageOf(s.cursor.at)); begin(s.plan, s.cursor) }}>
                   <Rosette n={8} done={Math.round(part(s) * 8)} size={44} />
                   <span class="grow"><b>{rangeTitle(s.plan.scope, s.plan.range)}</b><small>{left(s)}{s.finished ? `، أتممتها ${times(s.finished)}` : ''}</small></span>
                 </button><button type="button" class="nudge press" aria-label={`حذف ${rangeTitle(s.plan.scope, s.plan.range)}`} onClick={() => { forget(s.id); toast('حُذفت من القائمة') }}><Icon name="close" size={18} /></button></li>
