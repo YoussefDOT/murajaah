@@ -51,3 +51,9 @@ describe('structure', () => {
   })
   it('has lengths for every reciter', () => { for (const r of RECITERS) expect(statSync(`public/d/${r.id}.bin`).size).toBe(AYAH_TOTAL * 2) })
 })
+
+it('every surah name is the KFGQPC title without its marks', () => {
+  const bare = (t: string) => t.replace(/[\u064b-\u065f\u0670\u0640]/g, '').replace(/ى/g, 'ي').trim()
+  for (const s of SURAHS) expect(s.name.replace(/ى/g, 'ي')).toBe(bare(s.title))
+  expect([14, 42, 76, 82, 84].map((n) => SURAHS[n - 1].name)).toEqual(['إبراهيم', 'الشورى', 'الإنسان', 'الانفطار', 'الانشقاق'])
+})
