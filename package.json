@@ -1,0 +1,25 @@
+{
+  "name": "murajaah",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --host",
+    "test": "vitest run",
+    "data": "node scripts/fetch-quran.mjs && node scripts/verify-quran.mjs"
+  },
+  "devDependencies": {
+    "lucide-static": "^1.96.0",
+    "puppeteer-core": "^26.3.0",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "solid-js": "^1.9.21"
+  }
+}

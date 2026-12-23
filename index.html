@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>مراجعة</title>
+<meta name="description" content="المصحف كاملًا برواية حفص، مع تكرار لكل آية بالعدد والربط والسكتات التي تختارها. يعمل دون إنترنت" />
+<meta name="theme-color" content="#f4f6f5" />
+<meta name="color-scheme" content="light dark" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="مراجعة" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="format-detection" content="telephone=no" />
+<meta property="og:title" content="مراجعة" />
+<meta property="og:description" content="كرّر وردك كما تريد، بصوت من تحب" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="icon" href="./icons/favicon.png" type="image/png" />
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+<script>
+(function (d, w, n) {
+  var get = function (k) { try { return JSON.parse(localStorage.getItem('mj.' + k)) } catch (e) { return null } }
+  var t = get('theme')
+  d.dataset.theme = t === 'dark' || (t !== 'light' && w.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
+  // Real blur is only for devices that can pay for it.
+  d.dataset.tier = (n.deviceMemory || 8) > 4 && (n.hardwareConcurrency || 8) > 4 ? 'high' : 'low'
+  var alone = n.standalone === true || ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(function (m) { return w.matchMedia('(display-mode: ' + m + ')').matches })
+  var web = false
+  try { web = sessionStorage.getItem('mj.web') === '1' } catch (e) {}
+  if (!alone && !web) document.querySelector('meta[name=theme-color]').content = '#0b0d10'
+  d.dataset.mode = alone ? 'app' : web ? 'web' : 'landing'
+  // Catch the prompt even if it comes before the rest of the page.
+  w.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); w.__prompt = e; w.dispatchEvent(new Event('promptready')) })
+})(document.documentElement, window, navigator)
+</script>
+<style>
+html{background:#f4f6f5}html[data-theme=dark]{background:#0e1211}
+body{margin:0}
+#landing{position:fixed;inset:0;overflow:hidden;background:#0b0d10;color:#fff;font:400 17px/1.7 'Thmanyah Sans','SF Arabic','Noto Sans Arabic','Geeza Pro',system-ui,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+html:not([data-mode=landing]) #landing{display:none}
+#landing img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
+#landing .veil{position:absolute;inset:34% 0 0;background:linear-gradient(rgb(11 13 16/0),rgb(11 13 16/.7) 36%,rgb(11 13 16/.94) 64%,#0b0d10)}
+#landing .in{position:absolute;inset:auto 0 0;padding:0 24px calc(env(safe-area-inset-bottom,0px) + 12px);box-sizing:border-box;max-width:560px}
+#landing h1{margin:0 0 8px;font-weight:500;font-size:clamp(32px,9.4vw,44px);line-height:1.32}
+#landing p{margin:0;text-wrap:pretty;color:rgb(255 255 255/.82)}
+#go{box-sizing:border-box;position:relative;display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:60px;margin:24px 0 4px;border:0;border-radius:20px;background:#45cdbe;color:#06211e;font:500 18px/1 inherit;font-family:inherit;text-decoration:none;cursor:pointer;user-select:none;-webkit-user-select:none;transition:transform .42s cubic-bezier(.34,1.5,.64,1),background-color .2s}
+#go:active{transform:scale(.96)}
+#go[data-state=loading]{background:rgb(255 255 255/.14);color:#fff;cursor:default}
+#go span{animation:in .5s cubic-bezier(.34,1.5,.64,1)}
+@keyframes in{from{transform:translateY(10px) scale(.94);opacity:0}}
+#go svg{width:28px;height:28px;display:none}#go[data-state=loading] svg{display:block}
+#go path{fill:#45cdbe;transform-box:view-box;animation:petal 1.6s cubic-bezier(.34,1.5,.64,1) infinite both}
+@keyframes petal{0%,100%{opacity:.22}30%,60%{opacity:1}}
+#web{display:block;width:100%;padding:12px;border:0;background:none;color:rgb(255 255 255/.76);font:inherit;font-size:15px;text-align:center;cursor:pointer}
+#hint{min-height:0;font-size:15px;text-align:center}#hint:not(:empty){padding:8px 0 0}
+#how{position:fixed;z-index:5;inset:auto 0 0;box-sizing:border-box;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 20px);border-radius:32px 32px 0 0;background:#f4f6f5;color:#15201e;animation:up .5s cubic-bezier(.22,1,.36,1)}
+#how[hidden]{display:none}@keyframes up{from{transform:translateY(100%)}}
+#how h2{margin:0 0 12px;font-weight:500;font-size:22px;line-height:1.4}
+#how ol{margin:0 0 20px;padding:0;list-style:none;counter-reset:n}
+#how li{display:flex;align-items:center;gap:14px;min-height:56px;border-top:1px solid rgb(21 32 30/.08)}#how li:first-child{border:0}
+#how li svg{width:24px;height:24px;flex:none;fill:none;stroke:#0a7871;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#how button{width:100%;height:52px;border:0;border-radius:18px;background:#e9edeb;color:#15201e;font:inherit;font-weight:500;cursor:pointer}
+#landing :focus-visible{outline:2px solid #fff;outline-offset:3px}
+@media(min-width:900px){#landing img{left:-16%;object-position:50% 50%}#landing .veil{inset:0 0 0 30%;background:linear-gradient(270deg,#0b0d10 8%,rgb(11 13 16/.8) 40%,rgb(11 13 16/0))}#landing .in{inset:0 0 0 auto;width:min(46vw,560px);padding:0 64px;display:flex;flex-direction:column;justify-content:center}#landing h1{font-size:56px;margin-bottom:16px}#landing p{font-size:19px}#go{margin-top:36px;max-width:360px}#web,#hint{max-width:360px}#how{inset:auto 64px 64px auto;width:400px;border-radius:32px}}
+@media(prefers-reduced-motion:reduce){#landing *{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="landing">
+  <img id="hero" alt="مصحف مفتوح على حامل خشبي قرب نافذة مسجد" width="860" height="1500" fetchpriority="high" />
+  <script>if(document.documentElement.dataset.mode==='landing')document.getElementById('hero').src=innerWidth>=900?'./img/hero-wide.webp':'./img/hero.webp'</script>
+  <div class="veil"></div>
+  <main class="in">
+    <h1>كرّر وردك حتى يثبت</h1>
+    <p>قارئك يعيد كل آية بالعدد الذي تختاره، ثم يربطها بما قبلها. المصحف كاملًا برواية حفص، ويعمل دون إنترنت</p>
+    <a id="go" role="button" tabindex="0" data-state="install"><svg viewBox="-50 -50 100 100" aria-hidden="true"></svg><span>ثبّت التطبيق</span></a>
+    <button id="web" type="button">المتابعة في المتصفح</button>
+    <p id="hint" role="status"></p>
+  </main>
+  <section id="how" role="dialog" aria-modal="true" hidden></section>
+</div>
+<div id="app"></div>
+<script type="module" src="/src/boot.ts"></script>
+</body>
+</html>

@@ -1,0 +1,203 @@
+import { BASMALA, loadChunk, loadPage, PAGE_TOTAL, pageOf, peekPage, SURAHS, type Line, type Range } from '../core/quran'
+import { num } from '../core/format'
+
+const LINE_EM = 16.9 // page width in em, the same number the data was fitted to
+
+export interface Marks { active: number | null; group: Range | null; range: Range | null }
+interface Hooks { onPage(page: number): void; onTap(ayah: number, at: DOMRect): void; onMove(): void }
+
+/**
+ * The mushaf itself. It is plain DOM with native scrolling, outside the UI framework:
+ * only the pages next to the screen exist, every slot has a fixed size, and marking an
+ * ayah changes a class on a few spans. Nothing is measured while scrolling.
+ */
+export class Mushaf {
+  private slots = new Map<number, HTMLElement>()
+  private segs = new Map<number, HTMLElement[]>()
+  private index = 0
+  private axis: 'x' | 'y' = 'y'
+  private per = 1
+  private size = 1
+  private lead = 0
+  private bottom = 0
+  private queued = false
+  private touched = -1e9 // never
+  private marks: Marks = { active: null, group: null, range: null }
+  private observer: ResizeObserver
+  page = 1
+
+  constructor(private scroller: HTMLElement, private stage: HTMLElement, private mode: 'scroll' | 'pages', start: number, private hooks: Hooks) {
+    this.page = start
+    scroller.addEventListener('scroll', this.onScroll, { passive: true })
+    for (const e of ['pointerdown', 'wheel', 'touchmove']) scroller.addEventListener(e, this.onTouch, { passive: true })
+    stage.addEventListener('click', this.onClick)
+    this.observer = new ResizeObserver(() => this.layout())
+    this.observer.observe(scroller)
+    this.layout()
+  }
+  destroy() {
+    this.observer.disconnect()
+    this.scroller.removeEventListener('scroll', this.onScroll)
+    this.stage.replaceChildren()
+  }
+  setMode(mode: 'scroll' | 'pages') { if (mode !== this.mode) { this.mode = mode; this.layout(true) } }
+
+  private last = ''
+  layout(force = false) {
+    const w = this.scroller.clientWidth, h = this.scroller.clientHeight
+    if (!w || !h || (!force && this.last === `${w}x${h}`)) return
+    this.last = `${w}x${h}`
+    const css = getComputedStyle(document.documentElement)
+    const probe = (v: string) => parseFloat(css.getPropertyValue(v)) || 0
+    const top = probe('--top') + (w >= 900 ? 84 : 72)
+    this.bottom = probe('--bottom') + 108
+    this.axis = this.mode === 'pages' ? 'x' : 'y'
+    this.per = this.axis === 'x' && w >= 900 && w > h * 1.1 ? 2 : 1
+    let fs: number, lh: number
+    if (this.axis === 'y') {
+      fs = Math.min(w - 36, 620) / LINE_EM
+      lh = fs * 2.04
+      this.lead = top
+      this.size = Math.round(lh * 15 + 64)
+    } else {
+      const room = h - top - this.bottom - 32
+      fs = Math.min(room / 15 / 1.76, (w - 36 - (this.per - 1) * 88) / (LINE_EM * this.per), 34)
+      lh = Math.min(room / 15, fs * 2.2)
+      this.lead = 0
+      this.size = w
+    }
+    const s = this.stage.style
+    s.setProperty('--fs', `${fs}px`); s.setProperty('--lh', `${lh}px`); s.setProperty('--pw', `${fs * LINE_EM}px`); s.setProperty('--pt', `${this.axis === 'x' ? top : 0}px`)
+    const count = PAGE_TOTAL / this.per
+    s.width = this.axis === 'x' ? `${count * this.size}px` : '100%'
+    s.height = this.axis === 'y' ? `${this.lead + count * this.size + this.bottom}px` : '100%'
+    this.scroller.dataset.axis = this.axis
+    this.stage.dataset.per = String(this.per)
+    this.stage.replaceChildren(); this.slots.clear(); this.segs.clear()
+    this.jump(this.page)
+  }
+
+  private slotOf = (page: number) => Math.floor((page - 1) / this.per)
+  private get pos() { return this.axis === 'y' ? this.scroller.scrollTop : Math.abs(this.scroller.scrollLeft) }
+  private scrollTo(at: number, smooth = false) {
+    this.scroller.scrollTo({ [this.axis === 'y' ? 'top' : 'left']: this.axis === 'y' ? at : -at, behavior: smooth ? 'smooth' : 'instant' })
+  }
+  jump(page: number, smooth = false) {
+    this.page = page
+    this.index = this.slotOf(page)
+    this.fill()
+    this.scrollTo(this.index * this.size, smooth)
+  }
+  turn(by: number) { const i = Math.min(PAGE_TOTAL / this.per - 1, Math.max(0, this.index + by)); this.jump(i * this.per + 1, true); this.hooks.onPage(this.page) }
+
+  private onTouch = () => { this.touched = performance.now() }
+  private onScroll = () => {
+    if (this.queued) return
+    this.queued = true
+    requestAnimationFrame(() => {
+      this.queued = false
+      const view = this.axis === 'y' ? this.scroller.clientHeight : this.scroller.clientWidth
+      const i = Math.min(PAGE_TOTAL / this.per - 1, Math.max(0, Math.floor((this.pos - this.lead + view * (this.axis === 'y' ? 0.45 : 0.5)) / this.size)))
+      if (i !== this.index) { this.index = i; this.page = i * this.per + 1; this.fill(); this.hooks.onPage(this.page) }
+      if (performance.now() - this.touched < 1500) this.hooks.onMove()
+    })
+  }
+
+  /** Makes sure the pages around the current one exist, and drops the far ones. */
+  private fill() {
+    const last = PAGE_TOTAL / this.per - 1
+    const from = Math.max(0, this.index - 1), to = Math.min(last, this.index + (this.axis === 'y' ? 2 : 1))
+    for (const [i, el] of this.slots) if (i < from - 1 || i > to + 1) { el.remove(); this.slots.delete(i); this.dropSegs(i) }
+    for (let i = from; i <= to; i++) if (!this.slots.has(i)) this.addSlot(i)
+    const chunk = (p: number) => Math.floor((Math.min(PAGE_TOTAL, Math.max(1, p)) - 1) / 20)
+    const here = this.index * this.per + 1
+    void loadChunk(chunk(here + 6)).catch(() => {}); void loadChunk(chunk(here - 6)).catch(() => {})
+  }
+  private dropSegs(slot: number) {
+    for (let p = slot * this.per + 1; p <= (slot + 1) * this.per; p++) for (const [a] of this.segs) if (pageOf(a) === p) this.segs.delete(a)
+  }
+  private addSlot(i: number) {
+    const slot = document.createElement('div')
+    slot.className = 'slot'
+    if (this.axis === 'y') { slot.style.top = `${this.lead + i * this.size}px`; slot.style.height = `${this.size}px` }
+    else { slot.style.right = `${i * this.size}px`; slot.style.width = `${this.size}px` }
+    this.slots.set(i, slot)
+    for (let p = i * this.per + 1; p <= (i + 1) * this.per; p++) {
+      const el = document.createElement('section')
+      el.className = 'page'
+      el.setAttribute('aria-label', `الوجه ${num(p)}`)
+      slot.append(el)
+      const now = peekPage(p)
+      if (now) this.draw(el, p, now)
+      else loadPage(p).then((lines) => { if (el.isConnected) this.draw(el, p, lines) }, () => { if (el.isConnected) el.dataset.failed = '' })
+    }
+    this.stage.append(slot)
+  }
+  private draw(el: HTMLElement, page: number, lines: Line[]) {
+    const out = document.createDocumentFragment()
+    const div = (cls: string, text?: string) => { const d = document.createElement('div'); d.className = cls; if (text) d.textContent = text; return d }
+    for (const l of lines) {
+      if (l[0] === 's') { const d = div('line title'); d.append(div('band', `سُورَةُ ${SURAHS[(l[1] as number) - 1].title}`)); out.append(d); continue }
+      if (l[0] === 'b') { out.append(div('line mid', BASMALA.trim())); continue }
+      const line = div('line')
+      if (l[0]) { line.style.transform = `scaleX(${(l[0] as number) / 1000})`; if (l[1]) line.style.wordSpacing = `${(l[1] as number) / 1000}em` }
+      else line.className = 'line mid'
+      for (let i = 2; i < l.length; i += 2) {
+        const ayah = l[i] as number, text = l[i + 1] as string
+        const seg = document.createElement('span')
+        seg.className = 'ay'
+        seg.dataset.a = String(ayah)
+        const cut = /^(.*?)\s?([٠-٩]+)$/.exec(text)
+        if (cut) { if (cut[1]) seg.append(cut[1] + ' '); const n = document.createElement('i'); n.textContent = cut[2]; seg.append(n) } else seg.textContent = text
+        if (i > 2) line.append(' ')
+        line.append(seg)
+        const list = this.segs.get(ayah)
+        if (list) list.push(seg); else this.segs.set(ayah, [seg])
+        this.paint(seg, ayah)
+      }
+      out.append(line)
+    }
+    out.append(div('folio', num(page)))
+    if (page <= 2) el.dataset.short = ''
+    el.replaceChildren(out)
+    if (this.wanted !== null && pageOf(this.wanted) === page) { const a = this.wanted; this.wanted = null; requestAnimationFrame(() => this.reveal(a, true)) }
+  }
+
+  private paint(seg: HTMLElement, ayah: number) {
+    const m = this.marks
+    const on = ayah === m.active
+    seg.classList.toggle('on', on)
+    seg.classList.toggle('joined', !on && !!m.group && ayah >= m.group.from && ayah <= m.group.to)
+    seg.classList.toggle('out', !!m.range && (ayah < m.range.from || ayah > m.range.to))
+  }
+  mark(m: Marks) {
+    const rangeMoved = m.range?.from !== this.marks.range?.from || m.range?.to !== this.marks.range?.to
+    const old = this.marks
+    this.marks = m
+    if (rangeMoved) { for (const [a, list] of this.segs) for (const s of list) this.paint(s, a); return }
+    const touch = (r: Range | null, one: number | null) => { if (one !== null) this.segs.get(one)?.forEach((s) => this.paint(s, one)); if (r) for (let a = r.from; a <= r.to; a++) this.segs.get(a)?.forEach((s) => this.paint(s, a)) }
+    touch(old.group, old.active); touch(m.group, m.active)
+  }
+
+  private wanted: number | null = null
+  /** Brings an ayah into view, unless the reader has just moved the page themselves. */
+  reveal(ayah: number, force = false) {
+    if (!force && performance.now() - this.touched < 3500) return
+    const page = pageOf(ayah)
+    if (this.slotOf(page) !== this.index) { const far = Math.abs(this.slotOf(page) - this.index) > 2; this.jump(page, !far); this.hooks.onPage(page) }
+    if (this.axis !== 'y') return
+    const seg = this.segs.get(ayah)?.[0]
+    if (!seg) { this.wanted = ayah; return }
+    const box = this.scroller.getBoundingClientRect(), r = seg.getBoundingClientRect()
+    const y = r.top - box.top, h = box.height
+    if (force || y < 84 || y > h * 0.62) this.scrollTo(Math.max(0, this.scroller.scrollTop + y - h * 0.3), true)
+  }
+
+  private onClick = (e: MouseEvent) => {
+    const seg = (e.target as HTMLElement).closest<HTMLElement>('.ay')
+    if (!seg) return
+    const rects = [...seg.getClientRects()]
+    this.hooks.onTap(+seg.dataset.a!, rects.find((r) => e.clientY >= r.top && e.clientY <= r.bottom) ?? rects[0])
+  }
+  peek(ayah: number) { this.segs.get(ayah)?.forEach((s) => s.classList.toggle('peek')) }
+}
