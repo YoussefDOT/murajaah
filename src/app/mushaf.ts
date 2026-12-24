@@ -4,6 +4,7 @@ import { num } from '../core/format'
 
 const LINE_EM = 16.9 // page width in em of the spare font, the same number the data was fitted to
 const BASMALA_GLYPHS = '\ufb51\ufb52\ufb53\ufb54' // the first ayah, in the handwriting of page 1
+const SMALLEST = 12 // px. Under this a whole page on screen is too small to read
 const PATIENCE = 1500 // ms a page waits for its handwriting before the spare font steps in
 
 export interface Marks { active: number | null; group: Range | null; range: Range | null }
@@ -22,6 +23,8 @@ export class Mushaf {
   private index = 0
   private axis: 'x' | 'y' = 'y'
   private per = 1
+  /** Side by side on a phone held sideways: a page is wider than it is high, so it moves up and down on its own. */
+  tall = false
   private size = 1
   private lead = 0
   private bottom = 0
@@ -37,6 +40,7 @@ export class Mushaf {
     this.page = start
     scroller.addEventListener('scroll', this.onScroll, { passive: true })
     for (const e of ['pointerdown', 'wheel', 'touchmove']) scroller.addEventListener(e, this.onTouch, { passive: true })
+    stage.addEventListener('scroll', this.onInner, { passive: true, capture: true })
     stage.addEventListener('click', this.onClick)
     this.observer = new ResizeObserver(() => this.layout())
     this.observer.observe(scroller)
@@ -62,14 +66,16 @@ export class Mushaf {
     this.bottom = probe('--bottom') + 108
     this.axis = this.mode === 'pages' ? 'x' : 'y'
     this.per = this.axis === 'x' && w >= 900 && w > h * 1.1 ? 2 : 1
+    const room = h - top - this.bottom - 32
+    this.tall = this.axis === 'x' && room / 15 / 1.76 < SMALLEST
+    if (this.tall) this.per = 1
     let fs: number, lh: number
-    if (this.axis === 'y') {
+    if (this.axis === 'y' || this.tall) {
       fs = Math.min(w - 36, 620) / LINE_EM
       lh = fs * 2.04
-      this.lead = top
-      this.size = Math.round(lh * 15 + 64)
+      this.lead = this.tall ? 0 : top
+      this.size = this.tall ? w : Math.round(lh * 15 + 64)
     } else {
-      const room = h - top - this.bottom - 32
       fs = Math.min(room / 15 / 1.76, (w - 36 - (this.per - 1) * 88) / (LINE_EM * this.per), 34)
       lh = Math.min(room / 15, fs * 2.2)
       this.lead = 0
@@ -82,6 +88,8 @@ export class Mushaf {
     s.height = this.axis === 'y' ? `${this.lead + count * this.size + this.bottom}px` : '100%'
     this.scroller.dataset.axis = this.axis
     this.stage.dataset.per = String(this.per)
+    this.stage.toggleAttribute('data-tall', this.tall)
+    s.setProperty('--pb', `${this.bottom}px`)
     this.stage.replaceChildren(); this.slots.clear(); this.segs.clear(); this.words.clear(); this.span = ''
     this.jump(this.page)
   }
@@ -113,6 +121,9 @@ export class Mushaf {
   go(page: number) { this.jump(page, Math.abs(this.slotOf(page) - this.index) < 3); this.hooks.onPage(this.page) }
   turn(by: number) { const i = Math.min(PAGE_TOTAL / this.per - 1, Math.max(0, this.index + by)); this.jump(i * this.per + 1, true); this.hooks.onPage(this.page) }
 
+  /** What moves a page up and down: the whole mushaf, the page itself, or nothing when all of it is on screen. */
+  private mover(page: number) { return this.axis === 'y' ? this.scroller : this.tall ? this.slots.get(this.slotOf(page)) : undefined }
+  private onInner = () => { if (performance.now() - this.touched < 1500) this.hooks.onMove() }
   private onTouch = () => { this.touched = performance.now(); this.auto = false }
   private onScroll = () => {
     if (this.queued) return
@@ -245,12 +256,13 @@ export class Mushaf {
     const page = pageOf(ayah), auto = why !== 'open'
     if (this.slotOf(page) !== this.index) { const far = Math.abs(this.slotOf(page) - this.index) > 2; this.jump(page, !far, auto); this.hooks.onPage(page) }
     this.auto = auto
-    if (this.axis !== 'y') return
+    const mover = this.mover(page)
+    if (!mover) return
     const seg = this.segs.get(ayah)?.[0]
     if (!seg) { this.wanted = [ayah, why]; return }
-    const box = this.scroller.getBoundingClientRect(), r = seg.getBoundingClientRect()
+    const box = mover.getBoundingClientRect(), r = seg.getBoundingClientRect()
     const y = r.top - box.top, h = box.height
-    if (why === 'open' || y < 84 || y > h * 0.62) this.scrollTo(Math.max(0, this.scroller.scrollTop + y - h * 0.3), true)
+    if (why === 'open' || y < 84 || y > h * 0.62) mover.scrollTo({ top: Math.max(0, mover.scrollTop + y - h * 0.3), behavior: 'smooth' })
   }
 
   /** Shows or hides the words of a page, or of every drawn page, to match what the reader has uncovered. */
@@ -278,10 +290,10 @@ export class Mushaf {
   /** Keeps the word the reader is at in the comfortable part of the screen. */
   keep(page: number, word: number) {
     if (this.slotOf(page) !== this.index) this.go(page)
-    const w = this.words.get(page)?.[word]
-    if (this.axis !== 'y' || !w) return
-    const box = this.scroller.getBoundingClientRect(), y = w.getBoundingClientRect().top - box.top
-    if (y < 96 || y > box.height * 0.6) this.scrollTo(Math.max(0, this.scroller.scrollTop + y - box.height * 0.3), true)
+    const w = this.words.get(page)?.[word], mover = this.mover(page)
+    if (!mover || !w) return
+    const box = mover.getBoundingClientRect(), y = w.getBoundingClientRect().top - box.top
+    if (y < 96 || y > box.height * 0.6) mover.scrollTo({ top: Math.max(0, mover.scrollTop + y - box.height * 0.3), behavior: 'smooth' })
   }
 
   private onClick = (e: MouseEvent) => {

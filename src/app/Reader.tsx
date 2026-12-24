@@ -49,7 +49,7 @@ export default function Reader() {
     }
     // A mouse wheel turns pages when they are laid side by side.
     let wheel = 0
-    const onWheel = (e: WheelEvent) => { if (view() !== 'pages' || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return; e.preventDefault(); if (performance.now() - wheel < 420 || Math.abs(e.deltaY) < 12) return; wheel = performance.now(); mushaf?.turn(e.deltaY > 0 ? 1 : -1) }
+    const onWheel = (e: WheelEvent) => { if (view() !== 'pages' || mushaf?.tall || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return; e.preventDefault(); if (performance.now() - wheel < 420 || Math.abs(e.deltaY) < 12) return; wheel = performance.now(); mushaf?.turn(e.deltaY > 0 ? 1 : -1) }
     // Pressing anywhere else puts the ayah menu away.
     const away = (e: PointerEvent) => { if (picked() && !(e.target as HTMLElement).closest('.bubble, .ay')) setPicked(null) }
     addEventListener('keydown', key)

@@ -16,7 +16,7 @@ function saved<T>(key: string, fallback: T) {
 
 export const [reciterId, setReciterId] = saved('reciter', 'husary')
 export const [theme, setTheme] = saved<'auto' | 'light' | 'dark'>('theme', 'auto')
-export const [view, setView] = saved<'scroll' | 'pages'>('view', innerWidth >= 900 ? 'pages' : 'scroll')
+export const [view, setView] = saved<'scroll' | 'pages'>('view', 'pages')
 /** The line along the outer edge of a page: right for a right-hand page, left for a left-hand one. */
 export const [edge, setEdge] = saved('edge', true)
 /** How hidden text is brought back. */
