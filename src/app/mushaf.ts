@@ -1,10 +1,13 @@
-import { BASMALA, loadChunk, loadPage, PAGE_TOTAL, pageOf, peekPage, SURAHS, type Line, type Range } from '../core/quran'
+import { BASMALA, isSign, loadChunk, loadPage, PAGE_TOTAL, pageOf, peekPage, plainText, SURAHS, type Page, type Range } from '../core/quran'
+import { familyOf, handReady, keepHands, loadHand } from '../core/hand'
 import { num } from '../core/format'
 
-const LINE_EM = 16.9 // page width in em, the same number the data was fitted to
+const LINE_EM = 16.9 // page width in em of the spare font, the same number the data was fitted to
+const BASMALA_GLYPHS = '\ufb51\ufb52\ufb53\ufb54' // the first ayah, in the handwriting of page 1
+const PATIENCE = 1500 // ms a page waits for its handwriting before the spare font steps in
 
 export interface Marks { active: number | null; group: Range | null; range: Range | null }
-interface Hooks { onPage(page: number): void; onSee(first: number, last: number, byItself: boolean): void; onTap(ayah: number, at: DOMRect): void; onMove(): void }
+interface Hooks { onPage(page: number): void; onSee(first: number, last: number, byItself: boolean): void; onTap(ayah: number, at: DOMRect, hidden: boolean): void; onMove(): void; shown(page: number): Uint8Array | null }
 
 /**
  * The mushaf itself. It is plain DOM with native scrolling, outside the UI framework:
@@ -14,6 +17,8 @@ interface Hooks { onPage(page: number): void; onSee(first: number, last: number,
 export class Mushaf {
   private slots = new Map<number, HTMLElement>()
   private segs = new Map<number, HTMLElement[]>()
+  /** The words of each drawn page, in reading order. Signs are not among them. */
+  private words = new Map<number, HTMLElement[]>()
   private index = 0
   private axis: 'x' | 'y' = 'y'
   private per = 1
@@ -35,10 +40,12 @@ export class Mushaf {
     stage.addEventListener('click', this.onClick)
     this.observer = new ResizeObserver(() => this.layout())
     this.observer.observe(scroller)
+    addEventListener('online', this.onOnline)
     this.layout()
   }
   destroy() {
     this.observer.disconnect()
+    removeEventListener('online', this.onOnline)
     this.scroller.removeEventListener('scroll', this.onScroll)
     this.stage.replaceChildren()
   }
@@ -75,7 +82,7 @@ export class Mushaf {
     s.height = this.axis === 'y' ? `${this.lead + count * this.size + this.bottom}px` : '100%'
     this.scroller.dataset.axis = this.axis
     this.stage.dataset.per = String(this.per)
-    this.stage.replaceChildren(); this.slots.clear(); this.segs.clear(); this.span = ''
+    this.stage.replaceChildren(); this.slots.clear(); this.segs.clear(); this.words.clear(); this.span = ''
     this.jump(this.page)
   }
 
@@ -102,6 +109,8 @@ export class Mushaf {
     this.span = `${a}-${b}`
     this.hooks.onSee(a * this.per + 1, (b + 1) * this.per, this.auto)
   }
+  /** Opens a page as the reader would. */
+  go(page: number) { this.jump(page, Math.abs(this.slotOf(page) - this.index) < 3); this.hooks.onPage(this.page) }
   turn(by: number) { const i = Math.min(PAGE_TOTAL / this.per - 1, Math.max(0, this.index + by)); this.jump(i * this.per + 1, true); this.hooks.onPage(this.page) }
 
   private onTouch = () => { this.touched = performance.now(); this.auto = false }
@@ -126,11 +135,14 @@ export class Mushaf {
     for (let i = from; i <= to; i++) if (!this.slots.has(i)) this.addSlot(i)
     const chunk = (p: number) => Math.floor((Math.min(PAGE_TOTAL, Math.max(1, p)) - 1) / 20)
     const here = this.index * this.per + 1
+    for (const p of [here + this.per, here - 1, here + this.per + 1]) if (p >= 1 && p <= PAGE_TOTAL) void loadHand(p)
+    keepHands((p) => Math.abs(p - here) <= 6)
     void loadChunk(chunk(here + 6)).catch(() => {}); void loadChunk(chunk(here - 6)).catch(() => {})
   }
-  private dropSegs(slot: number) {
-    for (let p = slot * this.per + 1; p <= (slot + 1) * this.per; p++) for (const [a] of this.segs) if (pageOf(a) === p) this.segs.delete(a)
-  }
+  private dropSegs(slot: number) { for (let p = slot * this.per + 1; p <= (slot + 1) * this.per; p++) this.forget(p) }
+  private forget(page: number) { this.words.delete(page); for (const [a] of this.segs) if (pageOf(a) === page) this.segs.delete(a) }
+  /** Back online: the pages in the spare font get their handwriting. */
+  private onOnline = () => { for (const slot of this.slots.values()) for (const el of slot.querySelectorAll<HTMLElement>('.page:not(.hand)')) this.fillPage(el, +el.dataset.p!) }
   private addSlot(i: number) {
     const slot = document.createElement('div')
     slot.className = 'slot'
@@ -139,32 +151,59 @@ export class Mushaf {
     this.slots.set(i, slot)
     for (let p = i * this.per + 1; p <= (i + 1) * this.per; p++) {
       const el = document.createElement('section')
-      el.className = 'page'
+      el.className = `page ${p % 2 ? 'right' : 'left'}`
+      el.dataset.p = String(p)
       el.setAttribute('aria-label', `الوجه ${num(p)}`)
       slot.append(el)
-      const now = peekPage(p)
-      if (now) this.draw(el, p, now)
-      else loadPage(p).then((lines) => { if (el.isConnected) this.draw(el, p, lines) }, () => { if (el.isConnected) el.dataset.failed = '' })
+      this.fillPage(el, p)
     }
     this.stage.append(slot)
   }
-  private draw(el: HTMLElement, page: number, lines: Line[]) {
+  /** Draws a page at once if everything is here. Otherwise the text comes first and the handwriting when it arrives. */
+  private fillPage(el: HTMLElement, p: number) {
+    const now = peekPage(p)
+    if (now && handReady(p) && handReady(1)) return this.draw(el, p, now, true)
+    const hand = Promise.all([loadHand(p), loadHand(1)]).then((ok) => ok.every(Boolean))
+    let drawn = false
+    const put = (data: Page, own: boolean) => { if (!el.isConnected || (drawn && !own)) return; drawn = true; this.draw(el, p, data, own) }
+    loadPage(p).then(async (data) => {
+      const late = setTimeout(() => put(data, false), PATIENCE)
+      const own = await hand
+      clearTimeout(late)
+      put(data, own)
+    }, () => { if (el.isConnected) el.dataset.failed = '' })
+  }
+  private draw(el: HTMLElement, page: number, data: Page, own: boolean) {
+    this.forget(page)
+    delete el.dataset.failed
+    el.classList.toggle('hand', own)
+    el.style.setProperty('--w', String(data.w))
+    el.style.fontFamily = own ? familyOf(page) : ''
+    const words: HTMLElement[] = []
     const out = document.createDocumentFragment()
     const div = (cls: string, text?: string) => { const d = document.createElement('div'); d.className = cls; if (text) d.textContent = text; return d }
-    for (const l of lines) {
+    for (const l of data.l) {
       if (l[0] === 's') { const d = div('line title'); d.append(div('band', `سُورَةُ ${SURAHS[(l[1] as number) - 1].title}`)); out.append(d); continue }
-      if (l[0] === 'b') { out.append(div('line mid', BASMALA.trim())); continue }
+      if (l[0] === 'b') { const d = div('line mid basmala', own ? BASMALA_GLYPHS : BASMALA.trim()); if (own) { d.style.fontFamily = familyOf(1); d.setAttribute('aria-label', BASMALA.trim()) } out.append(d); continue }
       const line = div('line')
-      if (l[0]) { line.style.transform = `scaleX(${(l[0] as number) / 1000})`; if (l[1]) line.style.wordSpacing = `${(l[1] as number) / 1000}em` }
-      else line.className = 'line mid'
-      for (let i = 2; i < l.length; i += 2) {
-        const ayah = l[i] as number, text = l[i + 1] as string
+      const [gap, scale, spacing] = l as number[]
+      if (!scale) line.className = 'line mid'
+      else if (own) line.style.wordSpacing = `${gap / 1000}em`
+      else { line.style.transform = `scaleX(${scale / 1000})`; if (spacing) line.style.wordSpacing = `${spacing / 1000}em` }
+      for (let i = 3; i < l.length; i += 3) {
+        const ayah = l[i] as number, text = (l[i + 1] as string).split(' '), glyphs = (l[i + 2] as string).split(' ')
         const seg = document.createElement('span')
         seg.className = 'ay'
         seg.dataset.a = String(ayah)
-        const cut = /^(.*?)\s?([٠-٩]+)$/.exec(text)
-        if (cut) { if (cut[1]) seg.append(cut[1] + ' '); const n = document.createElement('i'); n.textContent = cut[2]; seg.append(n) } else seg.textContent = text
-        if (i > 2) line.append(' ')
+        if (own) { seg.setAttribute('role', 'img'); seg.setAttribute('aria-label', plainText(l[i + 1] as string)) }
+        text.forEach((t, j) => {
+          const sign = isSign(t), w = document.createElement(sign ? 'i' : 'span')
+          if (!sign) { w.className = 'w'; words.push(w) }
+          const space = j === text.length - 1 || (!own && t.endsWith('|')) ? '' : ' '
+          w.textContent = (own ? glyphs[j] : t.replace('|', '')) + space
+          seg.append(w)
+        })
+        if (i > 3) line.append(' ')
         line.append(seg)
         const list = this.segs.get(ayah)
         if (list) list.push(seg); else this.segs.set(ayah, [seg])
@@ -175,6 +214,8 @@ export class Mushaf {
     out.append(div('folio', num(page)))
     if (page <= 2) el.dataset.short = ''
     el.replaceChildren(out)
+    this.words.set(page, words)
+    this.veil(page)
     if (this.wanted && pageOf(this.wanted[0]) === page) { const [a, why] = this.wanted; this.wanted = null; requestAnimationFrame(() => this.reveal(a, why)) }
   }
 
@@ -212,11 +253,41 @@ export class Mushaf {
     if (why === 'open' || y < 84 || y > h * 0.62) this.scrollTo(Math.max(0, this.scroller.scrollTop + y - h * 0.3), true)
   }
 
+  /** Shows or hides the words of a page, or of every drawn page, to match what the reader has uncovered. */
+  veil(page?: number) {
+    for (const [p, list] of this.words) {
+      if (page !== undefined && p !== page) continue
+      const shown = this.hooks.shown(p)
+      list.forEach((w, i) => { w.classList.toggle('h', !!shown && !shown[i]); w.classList.remove('part'); w.style.transition = '' })
+    }
+  }
+  /** Peels the cover off some words, one after the other the way they are read. Under a finger there is nothing to wait for. */
+  uncover(page: number, from: number, to: number, atOnce = false) {
+    const list = this.words.get(page)?.slice(from, to) ?? []
+    const step = Math.min(40, 420 / list.length)
+    list.forEach((w, i) => { w.style.transition = atOnce ? 'none' : ''; if (!atOnce && list.length > 1) w.style.transitionDelay = `${Math.round(i * step)}ms`; w.classList.remove('h', 'part') })
+  }
+  /** Shows part of one word, from its beginning. 0 covers it again. */
+  part(page: number, word: number, share: number) {
+    const w = this.words.get(page)?.[word]
+    if (!w) return
+    w.classList.toggle('part', share > 0)
+    w.style.setProperty('--cut', `${share * 100}%`)
+  }
+  widths(page: number, from: number, to: number) { return (this.words.get(page) ?? []).slice(from, to).map((w) => w.getBoundingClientRect().width) }
+  /** Keeps the word the reader is at in the comfortable part of the screen. */
+  keep(page: number, word: number) {
+    if (this.slotOf(page) !== this.index) this.go(page)
+    const w = this.words.get(page)?.[word]
+    if (this.axis !== 'y' || !w) return
+    const box = this.scroller.getBoundingClientRect(), y = w.getBoundingClientRect().top - box.top
+    if (y < 96 || y > box.height * 0.6) this.scrollTo(Math.max(0, this.scroller.scrollTop + y - box.height * 0.3), true)
+  }
+
   private onClick = (e: MouseEvent) => {
     const seg = (e.target as HTMLElement).closest<HTMLElement>('.ay')
     if (!seg) return
     const rects = [...seg.getClientRects()]
-    this.hooks.onTap(+seg.dataset.a!, rects.find((r) => e.clientY >= r.top && e.clientY <= r.bottom) ?? rects[0])
+    this.hooks.onTap(+seg.dataset.a!, rects.find((r) => e.clientY >= r.top && e.clientY <= r.bottom) ?? rects[0], !!(e.target as HTMLElement).closest('.w.h'))
   }
-  peek(ayah: number) { this.segs.get(ayah)?.forEach((s) => s.classList.toggle('peek')) }
 }

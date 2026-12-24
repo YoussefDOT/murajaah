@@ -8,7 +8,7 @@
   --ink: rgb(var(--ink-c)); --ink-2: #4a5a56; --ink-3: #5b6964;
   --line: rgb(var(--ink-c) / .08);
   --accent: #0a7871; --on-accent: #fff; --accent-soft: rgb(10 120 113 / .13); --accent-mark: rgb(10 120 113 / .16);
-  --petal: #c9d5d1;
+  --petal: #c9d5d1; --leaf: #b9c6c2; --tape: #d9e0dd; --ease: cubic-bezier(.3, .7, .3, 1);
   --join: #96580a; --join-soft: rgb(201 125 20 / .16);
   --float: 0 1px 2px rgb(0 0 0 / .05), 0 8px 24px rgb(0 0 0 / .08);
   --glass: rgb(var(--surface-c) / .9); --glass-line: rgb(var(--ink-c) / .08); --glass-top: rgb(255 255 255 / .8);
@@ -27,7 +27,7 @@
   --raised: #252d2b; --sunk: #131817;
   --ink-2: #a8b3af; --ink-3: #909d98;
   --accent: #45cdbe; --on-accent: #06211e; --accent-soft: rgb(69 205 190 / .16); --accent-mark: rgb(69 205 190 / .2);
-  --petal: #33403d;
+  --petal: #33403d; --leaf: #46534f; --tape: #2b3431;
   --join: #efb45a; --join-soft: rgb(239 180 90 / .16);
   --float: 0 8px 24px rgb(0 0 0 / .32);
   --glass: rgb(38 47 44 / .92); --glass-line: rgb(var(--ink-c) / .1); --glass-top: rgb(255 255 255 / .08);
@@ -66,6 +66,8 @@ img { display: block; }
 .corner { position: absolute; z-index: 10; top: calc(var(--top) + 12px); display: flex; gap: 8px; }
 .corner.start { inset-inline-start: 16px; } .corner.end { inset-inline-end: 16px; }
 .fab { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-top), var(--float); color: var(--ink); }
+
+.fab.faint { color: var(--ink-3); }
 .fab.on { background: var(--accent); color: var(--on-accent); border-color: transparent; box-shadow: var(--float); }
 
 .btn { height: 56px; border-radius: 18px; padding: 0 24px; display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--accent); color: var(--on-accent); font-weight: 500; font-size: 17px; text-decoration: none; }
@@ -123,6 +125,7 @@ img { display: block; }
 /* Grouped rows */
 .group { background: var(--surface); border-radius: 22px; padding: 4px 16px; }
 .group + .group, .label + .group { margin-top: 0; }
+.label.first { margin-top: 0; }
 .label { font-size: 15px; color: var(--ink-2); margin: 28px 4px 10px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 64px; width: 100%; padding: 10px 0; }
 .row + .row, .row-wrap + .row-wrap { border-top: 1px solid var(--line); }

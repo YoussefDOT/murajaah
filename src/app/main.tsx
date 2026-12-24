@@ -13,12 +13,17 @@ import Onboarding from './Onboarding'
 import RecitersSheet from './Reciters'
 import { Done, PlayerSheet } from './Player'
 import { AboutSheet, DownloadsSheet, SettingsSheet } from './Settings'
+import { RemoteSheet, ViewSheet } from './View'
+import { useRemote } from './remote'
+import { followReciter } from './veil'
 import { pick } from './passage'
 import { active, finished } from '../core/player'
 import { applyTheme, onboarded } from '../core/store'
 
 function App() {
   onMount(() => document.getElementById('landing')?.remove())
+  useRemote()
+  followReciter()
   const reading = () => route().name === 'reader'
   return (
     <>
@@ -34,6 +39,8 @@ function App() {
           <Match when={sheet() === 'reciters'}><RecitersSheet /></Match>
           <Match when={sheet() === 'settings'}><SettingsSheet /></Match>
           <Match when={sheet() === 'downloads'}><DownloadsSheet /></Match>
+          <Match when={sheet() === 'view'}><ViewSheet /></Match>
+          <Match when={sheet() === 'remote'}><RemoteSheet /></Match>
           <Match when={sheet() === 'about'}><AboutSheet /></Match>
           <Match when={sheet() === 'index'}><Sheet title="الفهرس" onClose={closeSheet}><Index onPick={pick} /></Sheet></Match>
         </Choose>

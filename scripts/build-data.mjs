@@ -1,9 +1,9 @@
 // Turns the raw downloads into the small files the app loads:
-//   public/q/N.json   20 mushaf pages each, already split into the printed lines
+//   public/q/N.json   20 mushaf pages each, already split into the printed lines of the 1405H print
 //   public/d/ID.bin   length of every ayah for one reciter, in tenths of a second
 //   src/data/meta.gen.ts   surah names, page, rub and hizb starts, reciters
 //   data/text.sha256  fingerprint of the full text, checked by the tests
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { RECITERS } from './reciters.mjs'
 
@@ -13,51 +13,61 @@ const must = (ok, msg) => { if (!ok) throw new Error(msg) }
 
 const kf = await json('kfgqpc-hafs-v18.json')
 const chapters = await json('chapters.json')
-const verses = (await Promise.all(Array.from({ length: 604 }, (_, i) => json(`pages/${i + 1}.json`)))).flat()
+const verses = (await Promise.all(Array.from({ length: 604 }, (_, i) => json(`pages-v1/${i + 1}.json`)))).flat()
 must(kf.length === 6236 && verses.length === 6236, 'ayah count')
 
-// lines[page][line] = [[ayah, 'text'], ...]
+// Quran.com puts these three glyphs at the end of a line, one line too early (on page 454 it is only
+// the sign of prostration). In the print the full lines of a page have the same width, and only the
+// next line gives that width. The page images that Quran.com publishes agree.
+const NEXT_LINE = { 177: '\ufba3', 443: '\ufbf4', 454: '\ufbea' }
+
+// lines[page][line] = [[ayah, 'text', 'glyphs'], ...]
+// Words are separated by a space. Inside a word \u00a0 stands for a space of the text, and a word
+// that the text writes together with the one after it ends in '|'.
 const lines = Array.from({ length: 605 }, () => Array.from({ length: 16 }, () => []))
 const pageStart = Array(605).fill(-1)
 const rubStart = []
 const fullText = []
+const bare = (t) => t.replace(/[\u00a0\s]+/g, '')
 
 verses.forEach((v, ayah) => {
-  const tokens = kf[ayah].aya_text.replace(/[\u00a0\s]+/g, ' ').trim().split(' ')
-  fullText.push(tokens.join(' '))
-  let w = 0
-  let rest = ''
-  for (const token of tokens) {
-    // A KFGQPC token can cover more than one Quran.com word. They must share a line.
-    if (!rest) rest = v.words[w].text_qpc_hafs.replace(/[\u00a0\s]+/g, '')
-    const { v2_page: page, line_v2: line } = v.words[w]
-    let left = token
-    while (left) {
-      must(rest.startsWith(left) || left.startsWith(rest), `word split ${v.verse_key} "${left}" "${rest}"`)
-      must(v.words[w].v2_page === page && v.words[w].line_v2 === line, `token across lines ${v.verse_key}`)
-      const n = Math.min(rest.length, left.length)
-      left = left.slice(n); rest = rest.slice(n)
-      if (!rest) { w++; if (left) rest = v.words[w].text_qpc_hafs.replace(/[\u00a0\s]+/g, '') }
+  const text = kf[ayah].aya_text.replace(/[\u00a0\s]+/g, ' ').trim()
+  fullText.push(text)
+  let at = 0
+  const pieces = v.words.flatMap(({ v1_page: page, line_v1: line, code_v1, text_qpc_hafs }) => {
+    const glyph = bare(code_v1), letters = bare(text_qpc_hafs), moved = NEXT_LINE[page]
+    if (!moved || !glyph.includes(moved)) return [{ page, line, glyph, letters }]
+    if (glyph === moved) return [{ page, line: line + 1, glyph, letters }]
+    must(glyph.endsWith(moved) && letters.endsWith('۩'), `glyph to move on page ${page}`)
+    return [{ page, line, glyph: glyph.slice(0, -1), letters: letters.slice(0, -1) }, { page, line: line + 1, glyph: moved, letters: '۩' }]
+  })
+  for (const { page, line, glyph, letters } of pieces) {
+    let out = ''
+    for (const c of letters) {
+      if (text[at] === ' ') { out += '\u00a0'; at++ }
+      must(text[at] === c, `letter ${v.verse_key} "${out}"`)
+      out += c; at++
     }
-    const segs = lines[page][line]
-    const last = segs.at(-1)
-    if (last && last[0] === ayah) last[1] += ' ' + token
-    else segs.push([ayah, token])
+    if (text[at] === ' ') at++
+    else if (at < text.length) out += '|'
+    const segs = lines[page][line], last = segs.at(-1)
+    if (last && last[0] === ayah) { last[1] += ' ' + out; last[2] += ' ' + glyph }
+    else segs.push([ayah, out, glyph])
     if (pageStart[page] < 0) pageStart[page] = ayah
   }
-  must(w === v.words.length && !rest, `unused words ${v.verse_key}`)
+  must(at === text.length, `unused text ${v.verse_key}`)
   if (v.rub_el_hizb_number > rubStart.length) rubStart.push(ayah)
 })
 must(rubStart.length === 240, `rub count ${rubStart.length}`)
 
 // Free lines hold the surah title and the basmala. When a surah starts at the top of a
-// page this print sets its title on the last line of the page before.
+// page this print can set its title on the last line of the page before.
 const surahStart = []
 chapters.reduce((n, c) => (surahStart.push(n), n + c.verses_count), 0)
 const special = new Map() // 'page:line' -> ['s', surah] | ['b']
 surahStart.forEach((a, i) => {
   const s = i + 1
-  const { v2_page: page, line_v2: line } = verses[a].words[0]
+  const { v1_page: page, line_v1: line } = verses[a].words[0]
   const need = s === 1 || s === 9 ? [['s', s]] : [['s', s], ['b']]
   let p = page, l = line
   for (const item of need.reverse()) {
@@ -81,27 +91,36 @@ for (let p = 1; p <= 604; p++) {
   pages.push(out)
 }
 
-// Fit every line to the page width. LINE_EM is the page width in em. A line is first
-// narrowed or widened a little (scaleX), then the rest goes between the words.
+// The handwriting of a page fills its lines nearly by itself. A page has its own width in em, and
+// the little that a line lacks goes between its words.
+// The spare font does not: LINE_EM is the page width in that font. A line is first narrowed or
+// widened a little (scaleX), then the rest goes between the words.
 const LINE_EM = 16.9
-const text = (l) => (typeof l[0] === 'string' ? '' : l.filter((_, i) => i % 2).join(' '))
-await writeFile(new URL('data/raw/lines.json', root), JSON.stringify(pages.map((p) => p.map(text))))
+const part = (l, k) => (typeof l[0] === 'string' ? [] : l.filter((_, i) => i % 3 === k))
+const text = (l) => part(l, 1).join(' ').replace(/\u00a0/g, ' ').replace(/\| ?/g, '')
+await writeFile(new URL('data/raw/lines.json', root), JSON.stringify(pages.map((p) => p.map((l) => [text(l), part(l, 2).join('').replace(/ /g, '')]))))
 if (process.argv.includes('--lines-only')) process.exit(0)
-const widths = JSON.parse(await readFile(new URL('data/widths.json', root), 'utf8'))
+const { spare, hand, space } = JSON.parse(await readFile(new URL('data/widths.json', root), 'utf8'))
+const middle = (list) => list.toSorted((a, b) => a - b)[list.length >> 1]
 let centered = 0
-pages.forEach((p, pi) => p.forEach((l, li) => {
-  if (typeof l[0] === 'string') return
-  const n = widths[pi][li]
-  const endsSurah = !p[li + 1] ? pi === 603 : p[li + 1][0] === 's'
-  if (pi < 2 || n < 10.2 || (endsSurah && n < 12.2)) { centered++; l.unshift(0, 0); return }
-  const k = Math.min(1.13, Math.max(0.84, LINE_EM / n))
-  l.unshift(Math.round(k * 1000), Math.round(((LINE_EM / k - n) / Math.max(1, text(l).split(' ').length - 1)) * 1000))
-}))
+const book = pages.map((p, pi) => {
+  const w = pi < 2 ? 11.2 : middle(hand[pi].filter(Boolean))
+  p.forEach((l, li) => {
+    if (typeof l[0] === 'string') return
+    // A short line stands in the middle of the page, like the last lines of the short surahs.
+    if (pi < 2 || hand[pi][li] < w * 0.94) { centered++; l.unshift(0, 0, 0); return }
+    must(Math.abs(hand[pi][li] - w) < 0.5, `width of ${pi + 1}:${li + 1} is ${hand[pi][li]}, the page has ${w}`)
+    const n = spare[pi][li], k = Math.min(1.13, Math.max(0.84, LINE_EM / n))
+    const gaps = part(l, 2).join(' ').split(' ').length - 1
+    l.unshift(Math.round(((w - hand[pi][li]) / gaps - space[pi]) * 1000), Math.round(k * 1000), Math.round(((LINE_EM / k - n) / Math.max(1, text(l).split(' ').length - 1)) * 1000))
+  })
+  return { w, l: p }
+})
 console.log('centered lines', centered)
 
 await mkdir(new URL('public/q/', root), { recursive: true })
 await mkdir(new URL('public/d/', root), { recursive: true })
-for (let c = 0; c * 20 < 604; c++) await writeFile(new URL(`public/q/${c}.json`, root), JSON.stringify(pages.slice(c * 20, c * 20 + 20)))
+for (let c = 0; c * 20 < 604; c++) await writeFile(new URL(`public/q/${c}.json`, root), JSON.stringify(book.slice(c * 20, c * 20 + 20)))
 await writeFile(new URL('data/text.sha256', root), createHash('sha256').update(fullText.join('\n')).digest('hex') + '\n')
 
 const totals = {}
@@ -132,6 +151,7 @@ export const MEDINAN = ${JSON.stringify(chapters.filter((c) => c.revelation_plac
 export const PAGE_DELTAS = ${JSON.stringify(delta(pageStart.slice(1)))}
 export const RUB_DELTAS = ${JSON.stringify(delta(rubStart))}
 export const BASMALA = ${JSON.stringify(kf[0].aya_text.replace(/[\\u00a0\\s]*١$/, ''))}
+export const TIMED = ${JSON.stringify((await readdir(new URL('public/w/', root))).map((f) => f.replace('.bin', '')).filter((f) => f !== 'any'))}
 export const RECITER_ROWS: [string, string, number, string, string][] = ${JSON.stringify(RECITERS)}
 `
 await writeFile(new URL('src/data/meta.gen.ts', root), meta)

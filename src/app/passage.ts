@@ -41,8 +41,9 @@ export function play(p: Plan, from?: Cursor) {
 }
 export const resume = (p: Plan) => play(p, sessionFor(p)?.cursor)
 /** Plays what is on screen: picks up a review that stands on this page, otherwise starts at its first ayah. */
-export function playShown() {
+export function playShown(from?: number) {
   const page = shownPage(), p = planFor(page), s = sessionFor(p)
+  if (from !== undefined && from >= p.range.from && from <= p.range.to) return play(p, startAt(p, from))
   play(p, s && pageOf(s.cursor.at) === page ? s.cursor : startAt(p, PAGE_START[page - 1]))
 }
 /** Makes the page on screen the current passage, before its settings are opened. Its place in the old one is kept. */

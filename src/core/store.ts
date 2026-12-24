@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js'
 import type { Cursor, Plan } from './plan'
+import type { Binding } from './press'
 import { PRESETS } from './plan'
 import { rangeOf, SURAHS } from './quran'
 
@@ -16,6 +17,14 @@ function saved<T>(key: string, fallback: T) {
 export const [reciterId, setReciterId] = saved('reciter', 'husary')
 export const [theme, setTheme] = saved<'auto' | 'light' | 'dark'>('theme', 'auto')
 export const [view, setView] = saved<'scroll' | 'pages'>('view', innerWidth >= 900 ? 'pages' : 'scroll')
+/** The line along the outer edge of a page: right for a right-hand page, left for a left-hand one. */
+export const [edge, setEdge] = saved('edge', true)
+/** How hidden text is brought back. */
+export const [control, setControl] = saved<'buttons' | 'bar'>('control', 'buttons')
+/** What the buttons of a Bluetooth remote or a keyboard do, by the name the browser gives each. */
+export const [bindings, setBindings] = saved<Record<string, Binding>>('keys', {})
+/** Earphone buttons bring back hidden text while nothing is being recited. */
+export const [earbuds, setEarbuds] = saved('earbuds', false)
 export const [speed, setSpeed] = saved('speed', 1)
 export const [awake, setAwake] = saved('awake', true)
 export const [onboarded, setOnboarded] = saved('onboarded', false)

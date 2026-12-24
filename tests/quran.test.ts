@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { AYAH_TOTAL, fileOf, juzOf, PAGE_START, pageOf, rangeOf, RECITERS, RUB_START, SURAHS, surahOf, type Line } from '../src/core/quran'
+import { AYAH_TOTAL, cellsOf, fileOf, isSign, juzOf, PAGE_START, pageOf, plainText, rangeOf, RECITERS, RUB_START, SURAHS, surahOf, type Page } from '../src/core/quran'
+import { TIMED } from '../src/data/meta.gen'
 
-const pages: Line[][] = Array.from({ length: 31 }, (_, c) => JSON.parse(readFileSync(`public/q/${c}.json`, 'utf8'))).flat()
+const book: Page[] = Array.from({ length: 31 }, (_, c) => JSON.parse(readFileSync(`public/q/${c}.json`, 'utf8'))).flat()
+const pages = book.map((p) => p.l)
+/** Every piece of an ayah on a line, in order: [ayah, text, glyphs]. */
+const pieces = pages.flat().flatMap((l) => (typeof l[0] === 'number' ? Array.from({ length: (l.length - 3) / 3 }, (_, i) => l.slice(3 + i * 3, 6 + i * 3) as [number, string, string]) : []))
 
 describe('shipped Quran text', () => {
   it('is the verified text, character for character', () => {
     const text = Array(AYAH_TOTAL).fill('')
-    for (const l of pages.flat()) if (typeof l[0] === 'number') for (let i = 2; i < l.length; i += 2) text[l[i] as number] += (text[l[i] as number] ? ' ' : '') + l[i + 1]
-    expect(createHash('sha256').update(text.join('\n')).digest('hex')).toBe(readFileSync('data/text.sha256', 'utf8').trim())
+    for (const [a, t] of pieces) text[a] += (text[a] ? ' ' : '') + t
+    expect(createHash('sha256').update(text.map(plainText).join('\n')).digest('hex')).toBe(readFileSync('data/text.sha256', 'utf8').trim())
   })
   it('has 604 pages of 15 lines, and 8 on the first two', () => {
     expect(pages).toHaveLength(604)
@@ -22,8 +26,33 @@ describe('shipped Quran text', () => {
   it('numbers each ayah with its own number', () => {
     const ar = (n: number) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[+d])
     const end = new Map<number, string>()
-    for (const l of pages.flat()) if (typeof l[0] === 'number') for (let i = 2; i < l.length; i += 2) end.set(l[i] as number, String(l[i + 1]).split(' ').at(-1)!)
+    for (const [a, t] of pieces) end.set(a, t.split(' ').at(-1)!)
     for (let a = 0; a < AYAH_TOTAL; a++) expect(end.get(a)).toBe(ar(a - surahOf(a).start + 1))
+  })
+})
+
+describe('the 1405H handwriting', () => {
+  it('has glyphs for every word, and no page uses one twice', () => {
+    for (const [, t, g] of pieces) expect(g.split(' ')).toHaveLength(t.split(' ').length)
+    pages.forEach((p) => { const all = p.flatMap((l) => (typeof l[0] === 'number' ? l.filter((_, i) => i >= 3 && i % 3 === 2).join('').replace(/ /g, '') : '')).join(''); expect(new Set(all).size).toBe(all.length) })
+  })
+  it('fills every full line to the width of its page', () => {
+    const { hand } = JSON.parse(readFileSync('data/widths.json', 'utf8')) as { hand: number[][] }
+    let full = 0
+    pages.forEach((p, i) => p.forEach((l, j) => { if (typeof l[0] === 'number' && l[1]) { full++; expect(Math.abs(hand[i][j] - book[i].w), `page ${i + 1} line ${j + 1}`).toBeLessThan(0.5) } }))
+    expect(full).toBe(8800)
+  })
+  it('starts the three lines that Quran.com has wrong with the right word', () => {
+    const first = (page: number, line: number) => plainText(String(pages[page - 1][line - 1][4])).split(' ')[0]
+    expect(first(177, 12)).toBe('وَهُمۡ')
+    expect(first(443, 13)).toBe('وَصَدَقَ')
+    expect(first(454, 12)).toBe('۩')
+  })
+  it('counts words the same way in the pages and in the timings', () => {
+    const count = Array(AYAH_TOTAL).fill(0)
+    for (const [a, t] of pieces) count[a] += t.split(' ').filter((w) => !isSign(w)).length
+    expect(book.reduce((n, p) => n + cellsOf(p).ayah.length, 0)).toBe(77429)
+    for (const id of [...TIMED, 'any']) { const b = readFileSync(`public/w/${id}.bin`); expect([...b.subarray(0, AYAH_TOTAL)]).toEqual(count); expect(b.length).toBe(AYAH_TOTAL + 77429) }
   })
 })
 

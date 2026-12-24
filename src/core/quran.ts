@@ -1,4 +1,4 @@
-import { AYAH_COUNTS, BASMALA, MEDINAN, PAGE_DELTAS, RECITER_ROWS, RUB_DELTAS, SURAH_NAMES, SURAH_TITLES } from '../data/meta.gen'
+import { AYAH_COUNTS, BASMALA, MEDINAN, PAGE_DELTAS, RECITER_ROWS, RUB_DELTAS, SURAH_NAMES, SURAH_TITLES, TIMED } from '../data/meta.gen'
 
 // An ayah is a single number from 0 to 6235 everywhere in the app.
 export const AYAH_TOTAL = 6236
@@ -62,10 +62,32 @@ async function get(path: string) {
   }
 }
 
-// A line is ['s', surah] | ['b'] | [scale, spacing, ayah, text, ayah, text, ...]
+// A line is ['s', surah] | ['b'] | [gap, scale, spacing, ayah, text, glyphs, ayah, text, glyphs, ...]
+// gap is the word space in the page's own handwriting, scale and spacing fit the spare font. All
+// three are 0 in a line that stands in the middle. In text and glyphs a space comes between words.
 export type Line = (string | number)[]
-const chunks = new Map<number, Promise<Line[][]>>()
-const ready = new Map<number, Line[][]>()
+/** w is the page width in em of its own handwriting. */
+export interface Page { w: number; l: Line[] }
+/** Inside a word, \u00a0 is a space of the text, and '|' joins it to the word after it. */
+export const plainText = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\| ?/g, '')
+/** Ayah numbers, and the one sign of prostration that stands alone at the start of a line. */
+export const isSign = (word: string) => /^[٠-٩۩]+$/.test(word)
+
+/** The words of a page in reading order, without the signs: the ayah and the line of each. */
+export interface Cells { ayah: number[]; line: number[] }
+const cells = new WeakMap<Page, Cells>()
+export function cellsOf(page: Page) {
+  let c = cells.get(page)
+  if (!c) {
+    c = { ayah: [], line: [] }
+    for (const [n, l] of page.l.entries()) if (typeof l[0] === 'number') for (let i = 3; i < l.length; i += 3) for (const w of String(l[i + 1]).split(' ')) if (!isSign(w)) { c.ayah.push(l[i] as number); c.line.push(n) }
+    cells.set(page, c)
+  }
+  return c
+}
+
+const chunks = new Map<number, Promise<Page[]>>()
+const ready = new Map<number, Page[]>()
 export function loadChunk(c: number) {
   let p = chunks.get(c)
   if (!p) {
@@ -82,8 +104,34 @@ export const peekPage = (page: number) => ready.get(Math.floor((page - 1) / 20))
 /** The exact text of one ayah. An ayah never leaves its page in this print. */
 export async function ayahText(ayah: number) {
   const out: string[] = []
-  for (const l of await loadPage(pageOf(ayah))) if (typeof l[0] === 'number') for (let i = 2; i < l.length; i += 2) if (l[i] === ayah) out.push(String(l[i + 1]))
-  return out.join(' ')
+  for (const l of (await loadPage(pageOf(ayah))).l) if (typeof l[0] === 'number') for (let i = 3; i < l.length; i += 3) if (l[i] === ayah) out.push(String(l[i + 1]))
+  return plainText(out.join(' '))
+}
+
+interface Words { exact: boolean; count: Uint8Array; first: Uint32Array; steps: Uint8Array }
+const words = new Map<string, Promise<Words>>()
+/** When each word is said. Half of the reciters are timed; the others get the average rhythm. */
+function loadWords(id: string) {
+  const exact = TIMED.includes(id), key = exact ? id : 'any'
+  let p = words.get(key)
+  if (!p) {
+    p = get(`w/${key}.bin`).then((r) => r.arrayBuffer()).then((b) => {
+      const all = new Uint8Array(b), count = all.subarray(0, AYAH_TOTAL), first = new Uint32Array(AYAH_TOTAL)
+      for (let a = 0, n = AYAH_TOTAL; a < AYAH_TOTAL; n += count[a++]) first[a] = n
+      return { exact, count, first, steps: all }
+    })
+    p.catch(() => words.delete(key))
+    words.set(key, p)
+  }
+  return p
+}
+/** The moment every word of an ayah begins, in ms. ms is the length of the whole ayah. */
+export async function wordStarts(reciter: string, ayah: number, ms: number) {
+  const w = await loadWords(reciter), out: number[] = []
+  let sum = 0
+  // An estimate runs a moment late on purpose: a word must not appear before it is said.
+  for (let i = 0; i < w.count[ayah]; i++) { sum += w.steps[w.first[ayah] + i]; out.push(w.exact ? sum * 100 : (sum / 255) * ms + 250) }
+  return out
 }
 
 const times = new Map<string, Promise<Uint16Array>>()

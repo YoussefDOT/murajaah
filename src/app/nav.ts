@@ -1,6 +1,6 @@
 import { batch, createSignal } from 'solid-js'
 
-export type SheetName = 'repeat' | 'player' | 'reciters' | 'settings' | 'downloads' | 'index' | 'about'
+export type SheetName = 'repeat' | 'player' | 'reciters' | 'settings' | 'downloads' | 'index' | 'about' | 'view' | 'remote'
 export type IndexMode = 'surah' | 'page' | 'rub' | 'hizb' | 'juz'
 type Route = { name: 'home' } | { name: 'reader'; page: number; ayah?: number }
 const parse = (): Route => {

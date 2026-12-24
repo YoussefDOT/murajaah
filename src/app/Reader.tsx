@@ -5,15 +5,18 @@ import { goHome, openSheet, route, setIndexMode, sheet } from './nav'
 import { juzOf, PAGE_START, pageOf, rangeOf, surahOf, SURAHS, type Range } from '../core/quran'
 import { startAt, unitAt, type Plan } from '../core/plan'
 import { active, cursor, goTo, setPlan, silence, status, toggle } from '../core/player'
-import { lastPage, plan, setLastPage, view } from '../core/store'
+import { edge, lastPage, plan, setLastPage, view } from '../core/store'
 import { away, comeBack, following, live, planFor, play, playShown, recall, sees, setFollowing, setSeen, settle, setShownPage, shownPage } from './passage'
+import { attach, nextAyah, peek, shownOf, veil, veiled, veilFrom } from './veil'
 import { num } from '../core/format'
 import { place, rangeSpan } from '../core/words'
+
+/** Width of the ayah menu. The styles use the same number. */
+const WIDE = () => Math.min(344, innerWidth - 32)
 
 export default function Reader() {
   let scroller!: HTMLDivElement, stage!: HTMLDivElement
   let mushaf: Mushaf | undefined
-  const [hidden, setHidden] = createSignal(false)
   const [picked, setPicked] = createSignal<{ ayah: number; at: DOMRect } | null>(null)
   const target = createMemo(() => (live() ? plan() : planFor(shownPage())))
 
@@ -32,14 +35,16 @@ export default function Reader() {
         if (c) { if (sees(pageOf(c.at))) setFollowing(true); else if (!byItself) setFollowing(false) }
       },
       onMove: () => { if (picked()) setPicked(null) },
-      onTap: (ayah, at) => { if (hidden()) mushaf?.peek(ayah); else setPicked(picked()?.ayah === ayah ? null : { ayah, at }) },
+      onTap: (ayah, at, hidden) => { if (hidden) { setPicked(null); peek(ayah) } else setPicked(picked()?.ayah === ayah ? null : { ayah, at }) },
+      shown: shownOf,
     })
+    attach(mushaf)
     if (first.name === 'reader' && first.ayah !== undefined) mushaf.reveal(first.ayah, 'open')
     const key = (e: KeyboardEvent) => {
       if (sheet() || (e.target as HTMLElement).closest('input,select')) return
       if (e.key === 'ArrowLeft') mushaf?.turn(1)
       else if (e.key === 'ArrowRight') mushaf?.turn(-1)
-      else if (e.key === ' ' && !(e.target as HTMLElement).closest('button')) { e.preventDefault(); live() ? toggle() : playShown() }
+      else if (e.key === ' ' && !(e.target as HTMLElement).closest('button')) { e.preventDefault(); live() ? toggle() : playShown(veiled() ? nextAyah() : undefined) }
       else if (e.key === 'Escape') setPicked(null)
     }
     // A mouse wheel turns pages when they are laid side by side.
@@ -50,7 +55,7 @@ export default function Reader() {
     addEventListener('keydown', key)
     addEventListener('pointerdown', away, true)
     scroller.addEventListener('wheel', onWheel, { passive: false })
-    onCleanup(() => { removeEventListener('keydown', key); removeEventListener('pointerdown', away, true); mushaf?.destroy() })
+    onCleanup(() => { removeEventListener('keydown', key); removeEventListener('pointerdown', away, true); veil(false); attach(undefined); mushaf?.destroy() })
   })
   createEffect(on(route, (r) => { if (r.name === 'reader') { if (r.ayah !== undefined) mushaf?.reveal(r.ayah, 'open'); else mushaf?.jump(r.page); note(r.page) } }, { defer: true }))
   createEffect(on([sheet, active], () => setPicked(null), { defer: true }))
@@ -85,6 +90,7 @@ export default function Reader() {
     setPlan({ ...plan(), scope: 'custom', range })
     toast(rangeSpan(range))
   }
+  const hideFrom = (a: number) => { setPicked(null); veilFrom(a) }
   const heading = () => {
     const a = PAGE_START[shownPage() - 1], c = cursor()
     // While a surah of this page is being recited, name that one.
@@ -93,23 +99,27 @@ export default function Reader() {
   }
 
   return (
-    <main class="screen reader" classList={{ hiding: hidden() }}>
+    <main class="screen reader" classList={{ hiding: veiled(), edged: edge() }}>
       <div ref={scroller} class="scroller mushaf" tabIndex={-1}><div ref={stage} class="stage" /></div>
       <div class="fade-top" />
       <div class="corner start"><Fab icon="right" label="الرئيسية" onClick={goHome} /></div>
       <button type="button" class="where press" onClick={() => { setIndexMode('surah'); openSheet('index') }}>{heading()}</button>
-      <div class="corner end"><Fab icon={hidden() ? 'eyeOff' : 'eye'} on={hidden()} label={hidden() ? 'إظهار النص' : 'إخفاء النص لاختبار الحفظ'} onClick={() => { setPicked(null); setHidden(!hidden()); toast(hidden() ? 'النص مخفي، المس آية لتراها' : 'ظهر النص') }} /></div>
+      <div class="corner end">
+        <Fab icon="view" label="شكل المصحف وإخفاء النص" onClick={() => { setPicked(null); openSheet('view') }} />
+        <Fab icon={veiled() ? 'eyeOff' : 'eye'} on={veiled()} label={veiled() ? 'إظهار النص' : 'إخفاء النص لاختبار الحفظ'} onClick={() => { setPicked(null); veil(!veiled()) }} />
+      </div>
       <Show when={view() === 'pages'}>
         <button type="button" class="turn next glass press" aria-label="الوجه التالي" onClick={() => mushaf?.turn(1)}><Icon name="left" /></button>
         <button type="button" class="turn prev glass press" aria-label="الوجه السابق" onClick={() => mushaf?.turn(-1)}><Icon name="right" /></button>
       </Show>
       <Show when={picked()} keyed>{(p) => {
         const above = p.at.top > 250
-        const x = Math.min(innerWidth - 16 - 292, Math.max(16, p.at.left + p.at.width / 2 - 146))
+        const x = Math.min(innerWidth - 16 - WIDE(), Math.max(16, p.at.left + p.at.width / 2 - WIDE() / 2))
         return (
           <div class="bubble glass" role="menu" aria-label={place(p.ayah)} style={{ left: `${x}px`, top: above ? `${p.at.top - 12}px` : `${p.at.bottom + 12}px`, '--ty': above ? '-100%' : '0%', 'transform-origin': `${p.at.left + p.at.width / 2 - x}px ${above ? '100%' : '0%'}` }}>
             <p>{place(p.ayah)}</p>
             <div>
+              <button type="button" role="menuitem" class="press" onClick={() => hideFrom(p.ayah)}><Icon name="eyeOff" />أخفِ منها</button>
               <button type="button" role="menuitem" class="press" onClick={() => playFrom(p.ayah)}><Icon name="play" solid />من هنا</button>
               <button type="button" role="menuitem" class="press" onClick={() => repeatOne(p.ayah)}><Icon name="repeat" />كرّرها</button>
               <button type="button" role="menuitem" class="press" onClick={() => bound('from', p.ayah)}><Icon name="to" />البداية</button>

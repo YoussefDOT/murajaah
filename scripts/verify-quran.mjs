@@ -7,7 +7,7 @@ const read = async (p) => JSON.parse(await readFile(new URL(`../data/raw/${p}`, 
 const fail = []
 const kf = await read('kfgqpc-hafs-v18.json')
 const tz = (await read('tanzil-uthmani.json')).surahs.flatMap((s) => s.ayahs.map((a) => ({ s: s.number, a: a.numberInSurah, t: a.text })))
-const pages = await Promise.all(Array.from({ length: 604 }, (_, i) => read(`pages/${i + 1}.json`)))
+const pages = await Promise.all(Array.from({ length: 604 }, (_, i) => read(`pages-v1/${i + 1}.json`)))
 const verses = pages.flat()
 const code = (s) => [...s].map((c) => c.codePointAt(0).toString(16)).join(' ')
 
@@ -48,10 +48,10 @@ verses.forEach((v, i) => {
 const lineSet = new Map()
 let last = [0, 0]
 for (const v of verses) for (const w of v.words) {
-  if (w.v2_page < last[0] || (w.v2_page === last[0] && w.line_v2 < last[1])) fail.push(`line order ${v.verse_key}`)
-  last = [w.v2_page, w.line_v2]
-  if (w.line_v2 < 1 || w.line_v2 > 15) fail.push(`line number ${v.verse_key} ${w.line_v2}`)
-  lineSet.set(w.v2_page, (lineSet.get(w.v2_page) ?? new Set()).add(w.line_v2))
+  if (w.v1_page < last[0] || (w.v1_page === last[0] && w.line_v1 < last[1])) fail.push(`line order ${v.verse_key}`)
+  last = [w.v1_page, w.line_v1]
+  if (w.line_v1 < 1 || w.line_v1 > 15) fail.push(`line number ${v.verse_key} ${w.line_v1}`)
+  lineSet.set(w.v1_page, (lineSet.get(w.v1_page) ?? new Set()).add(w.line_v1))
 }
 if (lineSet.size !== 604) fail.push(`pages with words ${lineSet.size}`)
 

@@ -25,7 +25,11 @@ let playedMs = 0
 let lastTick = 0
 let silentUrl = ''
 /** What the audio element holds right now. The unlocking clip must never move the review on. */
-let holds: 'unlock' | 'ayah' | 'silence' = 'unlock'
+let holds: 'unlock' | 'ayah' | 'silence' | 'remote' = 'unlock'
+/** The last ayah that was recited to its end. */
+export const [heard, setHeard] = createSignal<{ at: number } | null>(null)
+/** Where the reciter is in the ayah, and what is left of it, in ms. */
+export const position = () => (holds === 'ayah' && audio.duration ? { at: audio.currentTime * 1000, left: (audio.duration - audio.currentTime) * 1000 } : null)
 /** Paused, and what the element holds is no longer what should come next. */
 let stale = false
 
@@ -43,7 +47,8 @@ function silentClip(ms: number) {
 
 /** Must run inside the tap itself, so iPhones allow the sound that starts a moment later. */
 function unlock() {
-  if (audio.src && !audio.paused) return
+  audio.loop = false
+  if (audio.src && !audio.paused && holds !== 'remote') return
   holds = 'unlock'
   audio.src = silentClip(60)
   audio.play().catch(() => {})
@@ -64,6 +69,7 @@ async function recite(c: Cursor) {
     if (!url) { setStatus('offline'); return }
   }
   holds = 'ayah'
+  audio.loop = false
   audio.src = url
   audio.playbackRate = speed()
   audio.play().then(() => { if (mine === ticket) setStatus('playing') }, (e) => { if (mine === ticket && e?.name !== 'AbortError') setStatus('paused') })
@@ -87,6 +93,7 @@ async function prepare(c: Cursor, mine: number) {
 
 function onEnded() {
   if (status() === 'idle' || holds === 'unlock') return
+  if (holds === 'ayah' && cursor()) setHeard({ at: cursor()!.at })
   if (pendingNext) { const c = pendingNext; void recite(c); return }
   const c = cursor()
   if (!c) return
@@ -152,12 +159,41 @@ export function toggle() {
 export function stop() {
   ticket++
   pendingNext = null
-  setStatus('idle')
   audio.pause()
   audio.removeAttribute('src')
-  batch(() => { setSilence(null); setCursor(null) })
   lock?.release().catch(() => {}); lock = null
   if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none' }
+  // Last, because the earphone buttons may take the audio element over from here.
+  batch(() => { setSilence(null); setCursor(null); setStatus('idle') })
+}
+
+export type MediaButton = 'toggle' | 'next' | 'prev'
+let onButton: ((b: MediaButton) => void) | null = null
+/**
+ * Phones send the buttons of earphones and media remotes to whatever is playing. So while nothing is
+ * being recited a silent clip plays in a loop, and the buttons come here. Starts inside a tap.
+ */
+export function takeButtons(run: ((b: MediaButton) => void) | null) {
+  onButton = run
+  if (status() !== 'idle') return
+  if (!run) { if (holds === 'remote') { audio.pause(); audio.loop = false; holds = 'unlock'; audio.removeAttribute('src'); if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none' } } return }
+  if (holds === 'remote' && !audio.paused) return
+  holds = 'remote'
+  audio.src = silentClip(10_000)
+  audio.loop = true
+  audio.playbackRate = 1
+  audio.play().catch(() => {})
+  if (!('mediaSession' in navigator)) return
+  navigator.mediaSession.metadata = new MediaMetadata({ title: 'مراجعة', artist: 'الأزرار تُظهر النص المخفي', artwork: [{ src: new URL('icons/icon-512.png', document.baseURI).href, sizes: '512x512', type: 'image/png' }] })
+  navigator.mediaSession.playbackState = 'playing'
+}
+/** True when the press was for the hidden text. The clip goes on, or the next press would go elsewhere. */
+function pressed(b: MediaButton) {
+  if (status() !== 'idle' || holds !== 'remote' || !onButton) return false
+  if (audio.paused) audio.play().catch(() => {})
+  navigator.mediaSession.playbackState = 'playing'
+  onButton(b)
+  return true
 }
 const jump = (c: Cursor | null) => { if (c) { unlock(); setStatus('loading'); void recite(c) } }
 export const skipNext = () => { const c = pendingNext ?? cursor(); if (!c) return; if (pendingNext) return jump(pendingNext); const n = nextUnit(plan(), c); if (n) jump(n); else finish() }
@@ -200,9 +236,9 @@ function announce(c: Cursor) {
 }
 if ('mediaSession' in navigator) {
   const on = (a: MediaSessionAction, f: () => void) => { try { navigator.mediaSession.setActionHandler(a, f) } catch { /* not supported */ } }
-  on('play', () => { if (status() !== 'playing') toggle() })
-  on('pause', () => { if (status() === 'playing') toggle() })
-  on('nexttrack', skipNext)
-  on('previoustrack', skipBack)
+  on('play', () => { if (!pressed('toggle') && status() !== 'playing') toggle() })
+  on('pause', () => { if (!pressed('toggle') && status() === 'playing') toggle() })
+  on('nexttrack', () => { if (!pressed('next')) skipNext() })
+  on('previoustrack', () => { if (!pressed('prev')) skipBack() })
   on('stop', stop)
 }

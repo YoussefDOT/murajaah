@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, createSignal, For, on, Show }
 import { Icon, Segmented, Sheet, Switch, toast } from './ui'
 import { closeSheet, openSheet } from './nav'
 import { reciter } from '../core/player'
-import { applyTheme, awake, plan, setAwake, setTheme, setView, theme, view } from '../core/store'
+import { applyTheme, awake, edge, plan, setAwake, setTheme, theme, view } from '../core/store'
 import { AYAH_TOTAL, rangeOf, RUB_START, SURAHS, type Range } from '../core/quran'
 import { cancelSave, hasCount, jobKey, jobs, removeRange, saveRange, sizeOf, storeVersion } from '../core/audio-store'
 import { megabytes, num } from '../core/format'
@@ -19,7 +19,7 @@ export function SettingsSheet() {
       </div>
       <h3 class="label">المصحف</h3>
       <div class="group">
-        <div class="row stack"><span class="t">التنقل بين الأوجه</span><Segmented label="التنقل بين الأوجه" options={[['scroll', 'تمرير متصل'], ['pages', 'صفحة صفحة']]} value={view()} onChange={setView} /></div>
+        <button type="button" class="row" onClick={() => openSheet('view')}><Icon name="view" /><span class="grow"><span class="t">شكل المصحف وإخفاء النص</span><span class="s">{view() === 'pages' ? 'تقليب يمينًا ويسارًا' : 'تمرير لأسفل'}{edge() ? '، مع خط جهة الوجه' : ''}</span></span><Icon name="left" size={18} /></button>
         <div class="row stack"><span class="t">المظهر</span><Segmented label="المظهر" options={[['auto', 'مثل الجهاز'], ['light', 'فاتح'], ['dark', 'داكن']]} value={theme()} onChange={setTheme} /></div>
         <div class="row"><span class="grow"><span class="t">إبقاء الشاشة مضاءة</span><span class="s">أثناء التلاوة فقط</span></span><Switch label="إبقاء الشاشة مضاءة" on={awake()} onChange={setAwake} /></div>
       </div>
@@ -88,10 +88,12 @@ export function AboutSheet() {
       <img class="book" src={`${import.meta.env.BASE_URL}img/mushaf.webp`} alt="مصحف مغلق بغلاف أزرق مذهّب" width="760" height="483" />
       <div class="prose">
         <h3>النص</h3>
-        <p>النص والخط من مجمع الملك فهد لطباعة المصحف الشريف، برواية حفص عن عاصم، وترتيب الأسطر كما في طبعة ١٤٢١هـ: خمسة عشر سطرًا في الوجه.</p>
+        <p>النص والخط من مجمع الملك فهد لطباعة المصحف الشريف، برواية حفص عن عاصم. الأوجه والأسطر كما في الطبعة الأولى ١٤٠٥هـ بخط عثمان طه، وهي المنتشرة في مصر: خمسة عشر سطرًا في الوجه.</p>
+        <p>خط كل وجه يأتي من خوادم <a href="https://quran.foundation" target="_blank" rel="noopener"><bdi>Quran Foundation</bdi></a> عند فتحه أول مرة. وإن لم يصل، ظهر الوجه بالأسطر نفسها بخط المجمع المرفق مع التطبيق.</p>
         <p>قورنت الآيات كلها، وعددها ٦٢٣٦، حرفًا وحركةً مع نسخة <bdi>Quran.com</bdi>، ثم حرفًا حرفًا مع نسخة <bdi>Tanzil</bdi>. ويُعاد الفحص كلما أُعيد بناء النص.</p>
         <h3>التلاوات</h3>
         <p>من مكتبة <a href="https://everyayah.com" target="_blank" rel="noopener"><bdi>EveryAyah</bdi></a>، ملف لكل آية. لم نُدرج إلا القراء الذين اكتملت تلاواتهم للمصحف كله.</p>
+        <p>توقيت الكلمات، الذي يُظهر النص المخفي مع القارئ، من مشروع <a href="https://github.com/cpfair/quran-align" target="_blank" rel="noopener"><bdi>quran-align</bdi></a> برخصة <bdi>CC BY 4.0</bdi>، وهو لاثنتي عشرة تلاوة. أما بقية القراء فتوقيتهم تقديري.</p>
         <h3>الصور</h3>
         <p>من <bdi>Unsplash</bdi> بعدسات: <For each={PHOTOS}>{([name, at], i) => <>{i() ? '، ' : ''}<a href={`https://unsplash.com/@${at}`} target="_blank" rel="noopener"><bdi>{name}</bdi></a></>}</For></p>
         <h3>الخط</h3>
